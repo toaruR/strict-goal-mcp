@@ -54,7 +54,7 @@ test('presets/design.harness.json の criteria が18件であること', () => {
   assert.equal(autoRatio(preset), 5 / 18);
 });
 
-test('presets/design.harness.json の dependency_conformance が外部依存の実測照合を要求していること', () => {
+test('dependency_conformance は外部依存の照合または非該当の点検にコマンド根拠を求める', () => {
   const preset = loadPreset(pluginRoot, 'design.harness');
   const criterion = preset.criteria.find((c) => c.id === 'dependency_conformance');
   assert.ok(criterion, 'dependency_conformance criterion should exist');
@@ -62,27 +62,29 @@ test('presets/design.harness.json の dependency_conformance が外部依存の�
   assert.ok(criterion.anchors['9'].includes('実測値'));
   assert.ok(criterion.anchors['9'].includes('引用箇所'));
   assert.ok(criterion.anchors['1'].includes('実在しない'));
+  assert.match(criterion.anchors['9'], /【非該当】.*終了コード0のコマンド/);
 });
 
-test('presets/design.harness.json の self_hosting.anchors.9 が追記節の不在を要求していること', () => {
+test('self_hosting は自己適用できない設計でも代表シナリオの一巡を評価する', () => {
   const preset = loadPreset(pluginRoot, 'design.harness');
-  const selfHosting = preset.criteria.find((c) => c.id === 'self_hosting');
-  assert.ok(selfHosting.anchors['9'].includes('存在しない'));
-  assert.ok(!selfHosting.anchors['9'].includes('番号つき'));
+  const anchor9 = preset.criteria.find((c) => c.id === 'self_hosting').anchors['9'];
+  assert.match(anchor9, /それ以外は代表シナリオ/);
+  assert.match(anchor9, /不備は該当する設計本文に反映/);
 });
 
 test('presets/design.json の internal_consistency.anchors.9 が実行モデル一致と計算量整合を要求していること', () => {
   const preset = loadPreset(pluginRoot, 'design');
   const anchor9 = preset.criteria.find((c) => c.id === 'internal_consistency').anchors['9'];
-  assert.ok(anchor9.includes('同期/非同期の一致'));
-  assert.ok(anchor9.includes('計算量と明記オーダーの整合'));
+  assert.match(anchor9, /同期\/非同期が一致/);
+  assert.match(anchor9, /計算量と明記オーダーが整合/);
 });
 
-test('presets/design.json の numeric_roundtrip.anchors.9 が状態遷移シミュレーションを要求していること', () => {
+test('numeric_roundtrip は境界値を検証し、往復と状態遷移の検証は設計に応じて要求する', () => {
   const preset = loadPreset(pluginRoot, 'design');
   const anchor9 = preset.criteria.find((c) => c.id === 'numeric_roundtrip').anchors['9'];
-  assert.ok(anchor9.includes('内部状態のスライド'));
-  assert.ok(anchor9.includes('状態遷移シミュレーション'));
+  assert.match(anchor9, /境界を含む2ケース以上/);
+  assert.match(anchor9, /出力を後続の入力に使う設計では往復チェック/);
+  assert.match(anchor9, /時間経過で状態が変わる設計では該当する状態遷移シミュレーション/);
 });
 
 test('presets/design.json の interface_completeness.anchors.9 が本文使用の設定名の網羅を要求していること', () => {
@@ -91,16 +93,28 @@ test('presets/design.json の interface_completeness.anchors.9 が本文使用�
   assert.ok(anchor9.includes('本文が使用する設定名が全て存在する'));
 });
 
-test('presets/design.harness.json の numeric_roundtrip / interface_completeness が design.json と同一文言であること', () => {
+test('両設計プリセットの共通基準は同じ説明と採点アンカーを使う', () => {
   const design = loadPreset(pluginRoot, 'design');
   const harness = loadPreset(pluginRoot, 'design.harness');
-  for (const id of ['numeric_roundtrip', 'interface_completeness']) {
-    const expected = design.criteria.find((c) => c.id === id).anchors['9'];
-    const actual = harness.criteria.find((c) => c.id === id).anchors['9'];
-    assert.equal(actual, expected);
+  for (const id of ['numeric_roundtrip', 'interface_completeness', 'failure_mode_mapping']) {
+    const expected = design.criteria.find((c) => c.id === id);
+    const actual = harness.criteria.find((c) => c.id === id);
+    assert.equal(actual.statement, expected.statement);
+    assert.deepEqual(actual.anchors, expected.anchors);
   }
-  assert.ok(harness.criteria.find((c) => c.id === 'numeric_roundtrip').anchors['9'].includes('内部状態のスライド'));
-  assert.ok(
-    harness.criteria.find((c) => c.id === 'interface_completeness').anchors['9'].includes('本文が使用する設定名が全て存在する')
-  );
+});
+
+test('両設計プリセットで採用案の簡素化を採点し、変更が不要だった場合も評価できる', () => {
+  const design = loadPreset(pluginRoot, 'design');
+  const harness = loadPreset(pluginRoot, 'design.harness');
+  const designTradeoffs = design.criteria.find((c) => c.id === 'defense_tradeoffs');
+  const harnessSimplicity = harness.criteria.find((c) => c.id === 'design_simplicity');
+  for (const criterion of [designTradeoffs, harnessSimplicity]) {
+    assert.equal(criterion.verification, 'manual');
+    assert.match(criterion.anchors['9'], /省略・統合・既存機構の再利用/);
+    assert.match(criterion.anchors['9'], /変更がなくてもよい/);
+  }
+  assert.match(designTradeoffs.anchors['9'], /防御策.*正当なケース/);
+  assert.ok(harness.criteria.some((c) => c.id === 'defense_tradeoffs'));
+  assert.ok(!harness.criteria.some((c) => c.id === 'rejected_alternatives'));
 });
