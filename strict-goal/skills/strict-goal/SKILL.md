@@ -118,6 +118,8 @@ In chained runs (`design` → `plan` → `implement`) or complex projects, **del
    - Call `loop_open` immediately. Pass `workspace_dir` (current workspace root directory) so session data and the live dashboard are saved to `.strict-goal/` in your current workspace, even if the MCP server was started in a different directory. For a new session, pass mode:"create" + loop_mode + task + rubric_preset (and upstream for plan/implement); to resume, pass mode:"resume" + session_id. Always pass a fresh unique string as submission_id.
    - Calling `loop_open` puts the session in DRAFTING state and immediately updates the live dashboard (`<data_dir>/dashboard/index.html` and `<session_id>.html`).
 2. Follow the returned next_action. Proceed to write code, edit files, and run tests only after the session is created and in DRAFTING. Repeat this loop.
+   - For stateful designs, follow the round-1 TLC procedure in the sg-designer definition (strict-goal/agents/sg-designer.md). Run the check and address design counterexamples in DRAFTING before the first artifact commit.
+
 3. artifact_commit — submit the full artifact every time (not a diff).
    Pass the round the server returned back as expected_round.
    addresses must always include the criterion id at the head of the previous must_fix.

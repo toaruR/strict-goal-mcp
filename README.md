@@ -160,6 +160,41 @@ to `<workspace_dir>/.strict-goal/` regardless of where the server process was la
 and all subsequent calls for that `session_id`/`chain_id` (`artifact_commit`,
 `score_submit`, etc.) are automatically routed to the same directory.
 
+### 2. Optional TLC setup for design
+
+For designs with state transitions that involve concurrency, retries, approvals, or limits, `sg-designer` runs the TLA+ model checker TLC before the first draft is committed for scoring. It fixes design defects revealed by counterexamples and reruns the check in the same drafting round.
+
+#### Windows (PowerShell)
+
+Check that `java -version` works. If you need Java, install [OpenJDK 21 for Windows](https://learn.microsoft.com/en-us/java/openjdk/download#openjdk-21) and add it to `PATH`. Then download [TLC 1.7.3](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.3) and set the JAR path for your Windows user.
+
+```powershell
+$tlcDir = Join-Path $env:LOCALAPPDATA 'strict-goal/tlc'
+New-Item -ItemType Directory -Force -Path $tlcDir | Out-Null
+$tlcJar = Join-Path $tlcDir 'tla2tools-1.7.3.jar'
+Invoke-WebRequest -Uri 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.3/tla2tools.jar' -OutFile $tlcJar
+$env:STRICT_GOAL_TLC_JAR = $tlcJar
+[Environment]::SetEnvironmentVariable('STRICT_GOAL_TLC_JAR', $tlcJar, 'User')
+java -jar "$env:STRICT_GOAL_TLC_JAR" -help
+```
+
+Restart any running coding client so it inherits the new user variable.
+
+#### WSL (Ubuntu 24.04, Bash)
+
+```bash
+sudo apt update
+sudo apt install --no-install-recommends openjdk-21-jre-headless curl
+export STRICT_GOAL_TLC_JAR="$HOME/.local/share/strict-goal/tlc/tla2tools-1.7.3.jar"
+mkdir -p "$(dirname "$STRICT_GOAL_TLC_JAR")"
+curl -fL 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.3/tla2tools.jar' -o "$STRICT_GOAL_TLC_JAR"
+java -jar "$STRICT_GOAL_TLC_JAR" -help
+```
+
+Save the `export` line in `~/.profile` for login shells and `~/.bashrc` for interactive Bash shells. Start the coding client from a shell that has loaded the setting.
+
+From the repository root, check a self-contained model and its config with `node strict-goal/server/helper.js design-tlc path/to/Model.tla path/to/Model.cfg`. If Java is outside `PATH`, set `STRICT_GOAL_TLC_JAVA` to its executable path in the same environment.
+
 ---
 
 ## Human-Friendly Interfaces (`/strict-goal` & Natural Language)

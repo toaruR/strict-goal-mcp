@@ -335,6 +335,7 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
   - `sg-designer`: 設計フェーズ監督。`loop_open(design)` から `FINAL` までの周回を統括する。
     - 執筆・修正はまず `helper.js design-draft` / `design-fix`（§5.3）で外部 CLI に任せる。終了コード 2（`NO_CONFIG`）なら自分で執筆する。
     - `design-fix` には `-` を指定し、must_fix を heredoc で標準入力から渡す。
+    - 状態遷移に順序・並行実行・再試行・承認・上限が関わる設計では、初回の `artifact_commit` 前に TLC で遷移と性質を検査する。設計上の反例は同じ `DRAFTING` ラウンドで修正し、再検査する。検査範囲と結果の要約を `sg-verifier` に渡す。
     - 採点は `sg-verifier` に委譲する。
     - 設計フェーズの完了で止まり、`plan` / `implement` へ自動で進まない。
   - `sg-implementer`: 実装フェーズ監督。`plan` のタスクDAGを解析し、`sg-worker` への順次委譲とテスト検証・周回提出を統括。
@@ -364,6 +365,7 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
 - `node strict-goal/server/helper.js verify-doc <docPath>`: Markdown 設計書を静的解析し、見出し構造、文字数、プレースホルダ（TODO/WIP等）の有無を客観検証。
 - `node strict-goal/server/helper.js digest <file>`: ファイルの SHA-256 ダイジェストを出力。
 - `node strict-goal/server/helper.js design-check "<check-command...>"`: 契約テストや型検査コマンドを実行し、`design_check_evidence`（kind: command, exit_code, output_sha256, output_excerpt, target_digest）を出力して終了コードを伝播。
+- `node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>` は `STRICT_GOAL_TLC_JAR` で指定した TLC を使い、単一モデルと設定のコピーを一時ディレクトリで検査する。Java は `PATH` か `STRICT_GOAL_TLC_JAVA` で指定する。結果は `passed`、`counterexample`、`error`、`unavailable` のいずれかで、実行上限は60秒。検査を完了できなかった場合は理由を採点担当に伝える。
 - `node strict-goal/server/helper.js subagent <agent_type> "<prompt>"`: 各エージェントCLI（agy, claude, codex）を直接起動・実行。
   - `invoke_subagent` ツールも同じ CLI 名（拡張子なし）を使う。Windows では `.cmd` を解決するためシェル経由で起動する。
 - `node strict-goal/server/helper.js design-draft <path> "<prompt>" | -`: 設定済みの外部 CLI で設計書を新規作成する。

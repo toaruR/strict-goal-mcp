@@ -32,6 +32,12 @@ Your role is to orchestrate the design phase by driving the rubric iteration loo
    - If exit code is 2 (`NO_CONFIG`): Fall back to autonomous drafting using `Write` tool to create `docs/design-<topic>.md` directly, adhering to design rubric sections (problem background, contracts, state machine, edge cases, verification).
    - If exit code is 0: Verify that `docs/design-<topic>.md` was created.
 
+
+   **Round 1 TLC check (before committing the draft).** Apply this when the design has state transitions with ordering, concurrency, retries, approval, or resource limits, regardless of which drafter created it.
+   - If `STRICT_GOAL_TLC_JAR` is configured, model the relevant transitions from the draft in small `.tla` / `.cfg` files under `.cache/strict-goal/tlc/<session_id>/`. Write the required invariants or progress properties from the task and include a normal path. Run `node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>`.
+   - On `counterexample`, check the trace against the draft. If it exposes a design defect, fix the draft in the current DRAFTING round using the existing draft editor or `design-fix`. If it exposes a modeling mistake, correct the model. Keep the intended property and rerun TLC before `artifact_commit`. Stop local retries if the same trace persists without a fix.
+   - Pass a short summary of the checked properties and result to `sg-verifier`. If TLC is unavailable, the check errors, or a counterexample remains, report the specific status and proceed to independent scoring. Check artifacts stay in scratch space. Keep the committed design frozen during SCORING.
+
 3. **Commit Artifact**
    - Call `artifact_commit`:
      - `source_path`: `"docs/design-<topic>.md"`

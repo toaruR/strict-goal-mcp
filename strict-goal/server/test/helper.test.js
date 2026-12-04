@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const helperPath = path.resolve(__dirname, '..', 'helper.js');
 
-function runHelper(args) {
+function runHelper(args, env = process.env) {
   return spawnSync(process.execPath, [helperPath, ...args], {
     encoding: 'utf8',
     cwd: path.resolve(__dirname, '..', '..'),
+    env,
   });
 }
 
@@ -92,6 +93,12 @@ test('helper.js design-check: 3000文字を超える出力に対して末尾3000
   const parsed = JSON.parse(res.stdout);
   assert.ok(parsed.design_check_evidence);
   assert.equal(parsed.design_check_evidence.output_excerpt.length, 3000);
+});
+
+test('helper.js design-tlc: JAR 未設定を検査成功と区別する', () => {
+  const result = runHelper(['design-tlc', 'Model.tla', 'Model.cfg'], { ...process.env, STRICT_GOAL_TLC_JAR: '' });
+  assert.equal(result.status, 2);
+  assert.equal(JSON.parse(result.stdout).status, 'unavailable');
 });
 
 test('helper.js design-draft / design-fix: 設定なしで exit 2 (NO_CONFIG) を返す', () => {

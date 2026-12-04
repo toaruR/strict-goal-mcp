@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, statSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, readFileSync, statSync, readdirSync, existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -210,6 +210,10 @@ Usage:
 
   node strict-goal/server/helper.js design-check <check command...>
     Runs check command and returns design_check_evidence JSON, propagating exit code.
+
+  node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>
+    Runs TLC with STRICT_GOAL_TLC_JAR and java (or STRICT_GOAL_TLC_JAVA).
+    Returns a compact pre-scoring result. Exit 2 if TLC is unavailable.
 
   node strict-goal/server/helper.js design-draft <path> "<prompt>" | -
     Runs configured external design CLI to draft a design document. Exit code 2 if not configured.
@@ -443,6 +447,55 @@ Usage:
     };
     console.log(JSON.stringify(evidence, null, 2));
     process.exit(res.exitCode);
+  } else if (command === 'design-tlc') {
+    const [model, config, extra] = args.slice(1);
+    if (!model?.endsWith('.tla') || !config?.endsWith('.cfg') || extra !== undefined) {
+      console.error('Usage: helper.js design-tlc <model.tla> <model.cfg>');
+      process.exit(1);
+    }
+    const jar = process.env.STRICT_GOAL_TLC_JAR;
+    const report = (status, exitCode, detail) => {
+      console.log(JSON.stringify({ status, ...detail }));
+      process.exitCode = exitCode;
+    };
+    if (!jar || !existsSync(jar)) {
+      report('unavailable', 2, { diagnostic: 'Set STRICT_GOAL_TLC_JAR to an installed tla2tools.jar.' });
+      return;
+    }
+    if (!existsSync(model) || !existsSync(config)) {
+      report('error', 1, { diagnostic: 'The TLA+ model and TLC configuration must both exist.' });
+      return;
+    }
+
+    const scratchDir = mkdtempSync(path.join(tmpdir(), 'strict-goal-tlc-'));
+    const entryModule = path.basename(model);
+    let result;
+    try {
+      copyFileSync(model, path.join(scratchDir, entryModule));
+      copyFileSync(config, path.join(scratchDir, 'check.cfg'));
+      result = spawnSync(process.env.STRICT_GOAL_TLC_JAVA || 'java', [
+        '-Xmx512m', '-cp', path.resolve(jar), 'tlc2.TLC', '-workers', '1', '-config', 'check.cfg', entryModule,
+      ], { cwd: scratchDir, encoding: 'utf8', timeout: 60_000, windowsHide: true });
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true, maxRetries: 3 });
+    }
+
+    if (result.error?.code === 'ENOENT') {
+      report('unavailable', 2, { diagnostic: 'Java was not found. Set STRICT_GOAL_TLC_JAVA or add Java to PATH.' });
+      return;
+    }
+    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
+    const distinctStates = Number(output.match(/([\d,]+) distinct states found/)?.[1].replaceAll(',', '') ?? 0);
+    if (result.status === 0 && distinctStates > 0 && output.includes('Model checking completed. No error has been found.')) {
+      report('passed', 0, { distinct_states: distinctStates });
+      return;
+    }
+
+    // TLC exit codes 10–14 are assumption, deadlock, safety, liveness, or assertion violations.
+    const counterexample = result.status >= 10 && result.status <= 14;
+    const firstError = output.indexOf('Error:');
+    const diagnostic = result.error?.message ?? (firstError < 0 ? output.trim().slice(-2200) : output.slice(firstError, firstError + 2200).trim());
+    report(counterexample ? 'counterexample' : 'error', 1, { tlc_exit_code: result.status, diagnostic });
   } else if (command === 'design-draft' || command === 'design-fix') {
     const isDraft = command === 'design-draft';
     const docPath = args[1];

@@ -159,6 +159,41 @@ IDE によっては、別プロジェクトを開いた後も既存の MCP サ�
 以降の同一 `session_id` / `chain_id` に対する呼び出し（`artifact_commit` / `score_submit` など）も
 自動的に同じディレクトリへ保存されます。
 
+### 2. 設計向けのTLC導入（任意）
+
+並行実行・再試行・承認・上限などの状態遷移を含む設計では、`sg-designer` が初稿を採点に出す前にTLA+モデルチェッカーのTLCを実行します。設計上の欠陥を示す反例が出た場合は、同じラウンドで設計を修正して再検査します。
+
+#### Windows（PowerShell）
+
+`java -version` が実行できることを確認します。Javaが必要な場合は [Windows版OpenJDK 21](https://learn.microsoft.com/en-us/java/openjdk/download#openjdk-21) をインストールし、`PATH` に追加してください。続いて [TLC 1.7.3](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.3) をダウンロードし、JARのパスをWindowsのユーザー環境変数に設定します。
+
+```powershell
+$tlcDir = Join-Path $env:LOCALAPPDATA 'strict-goal/tlc'
+New-Item -ItemType Directory -Force -Path $tlcDir | Out-Null
+$tlcJar = Join-Path $tlcDir 'tla2tools-1.7.3.jar'
+Invoke-WebRequest -Uri 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.3/tla2tools.jar' -OutFile $tlcJar
+$env:STRICT_GOAL_TLC_JAR = $tlcJar
+[Environment]::SetEnvironmentVariable('STRICT_GOAL_TLC_JAR', $tlcJar, 'User')
+java -jar "$env:STRICT_GOAL_TLC_JAR" -help
+```
+
+起動済みのコーディングクライアントは、新しい環境変数を読み込むために再起動してください。
+
+#### WSL（Ubuntu 24.04、Bash）
+
+```bash
+sudo apt update
+sudo apt install --no-install-recommends openjdk-21-jre-headless curl
+export STRICT_GOAL_TLC_JAR="$HOME/.local/share/strict-goal/tlc/tla2tools-1.7.3.jar"
+mkdir -p "$(dirname "$STRICT_GOAL_TLC_JAR")"
+curl -fL 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.3/tla2tools.jar' -o "$STRICT_GOAL_TLC_JAR"
+java -jar "$STRICT_GOAL_TLC_JAR" -help
+```
+
+`export` 行を、ログインシェル用の `~/.profile` と対話Bash用の `~/.bashrc` に保存します。設定を読み込んだシェルからコーディングクライアントを起動してください。
+
+リポジトリのルートで `node strict-goal/server/helper.js design-tlc path/to/Model.tla path/to/Model.cfg` を実行すると、単一のTLA+モデルと対応する設定を検査できます。Javaが `PATH` にない場合は、同じ環境の `STRICT_GOAL_TLC_JAVA` に実行ファイルのパスを指定してください。
+
 ---
 
 ## 人間フレンドリーな指示インターフェース (`/strict-goal` / 人語指示)
