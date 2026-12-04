@@ -1,66 +1,92 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '..', '..', '..');
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const script = 'scripts/measure-rubric-effect.sh';
+const shellFlags = ['--noprofile', '--norc'];
+const header = 'group\tdocument_bytes\theading_count\tout_of_scope_sections\trounds';
 
-function toBashPath(winPath) {
-  return winPath.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (_, d) => `/mnt/${d.toLowerCase()}`);
+function findBash() {
+  assert.ok(existsSync(path.join(repoRoot, script)));
+  const windows = process.platform === 'win32';
+  const gitBash = windows && process.env.ProgramFiles
+    ? path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe')
+    : null;
+  const candidates = gitBash && existsSync(gitBash) ? [gitBash, 'bash'] : ['bash'];
+  const failures = [];
+  for (const executable of candidates) {
+    const probe = spawnSync(executable, [...shellFlags, '-c', 'test -f scripts/measure-rubric-effect.sh && pwd -P'], {
+      cwd: repoRoot, windowsHide: true,
+    });
+    const directory = probe.stdout?.toString('utf8').replace(/\r?\n$/, '');
+    if (probe.status === 0 && directory?.startsWith('/')) return { executable, directory };
+
+    // Windows の WSL ランチャーはエラーを UTF-16 で返すことがある。
+    const output = probe.stderr?.length ? probe.stderr : probe.stdout;
+    const diagnostic = output?.toString(output.includes(0) ? 'utf16le' : 'utf8');
+    const reason = probe.error?.code ?? diagnostic?.match(/Bash\/[A-Z_]+/)?.[0] ?? `exit ${probe.status}`;
+    failures.push(`${executable}: ${reason}`);
+  }
+  return { failure: `リポジトリを参照できる Bash を起動できない (${failures.join(', ')})` };
 }
 
-test('measure-rubric-effect.sh --dry-run が終了コード0でヘッダ列数5を出力すること', () => {
-  const result = spawnSync('bash', ['scripts/measure-rubric-effect.sh', '--dry-run'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
+const bash = findBash();
+
+function requireBash(t) {
+  if (bash.executable) return true;
+  if (process.platform !== 'win32') assert.fail(bash.failure);
+  t.skip(bash.failure);
+  return false;
+}
+
+function runScript(scriptPath, args, cwd) {
+  const result = spawnSync(bash.executable, [...shellFlags, scriptPath, ...args], {
+    cwd, encoding: 'utf8', windowsHide: true,
   });
-  assert.equal(result.status, 0);
-  const lines = result.stdout.trim().split('\n');
-  assert.equal(lines.length, 1);
-  const cols = lines[0].split('\t');
-  assert.equal(cols.length, 5);
-  assert.equal(cols[0], 'group');
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr || `Bash terminated with ${result.signal ?? result.status}`);
+  return result.stdout.trimEnd().split(/\r?\n/);
+}
+
+function temporaryDirectory(t) {
+  const root = realpathSync(tmpdir());
+  const directory = mkdtempSync(path.join(root, 'strict-goal measure-'));
+  t.after(() => {
+    assert.equal(path.dirname(realpathSync(directory)), root);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  return directory;
+}
+
+test('measure-rubric-effect.sh --dry-run が5列のヘッダだけを出力する', (t) => {
+  if (!requireBash(t)) return;
+  assert.deepEqual(runScript(script, ['--dry-run'], repoRoot), [header]);
 });
 
-test('.benchmark が存在しない一時ディレクトリでも --dry-run が異常終了しないこと', () => {
-  const tmpDir = process.env.TEMP || process.env.TMP || '/tmp';
-  const scriptBashPath = toBashPath(path.join(repoRoot, 'scripts', 'measure-rubric-effect.sh'));
-  const result = spawnSync('bash', [scriptBashPath, '--dry-run'], {
-    cwd: tmpDir,
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0);
-  const cols = result.stdout.trim().split('\n')[0].split('\t');
-  assert.equal(cols.length, 5);
+test('.benchmark が存在しない一時ディレクトリから実行してもヘッダだけを出力する', (t) => {
+  if (!requireBash(t)) return;
+  const directory = temporaryDirectory(t);
+  const absoluteScript = `${bash.directory.replace(/\/$/, '')}/${script}`;
+  assert.deepEqual(runScript(absoluteScript, ['--dry-run'], directory), [header]);
 });
 
-test('実環境で実行時に各群の行が出力され、out_of_scope_sections が0以上の整数であること', (t) => {
-  const benchmarkRuns = path.join(repoRoot, '.benchmark', 'runs');
-  if (!existsSync(benchmarkRuns)) {
-    t.skip('.benchmark/runs does not exist in this environment (e.g. CI)');
-    return;
-  }
+test('ベンチマークの成果物から5列の集計行を出力する', (t) => {
+  if (!requireBash(t)) return;
+  const directory = temporaryDirectory(t);
+  const fixtureScript = path.join(directory, script);
+  mkdirSync(path.dirname(fixtureScript));
+  copyFileSync(path.join(repoRoot, script), fixtureScript);
 
-  const result = spawnSync('bash', ['scripts/measure-rubric-effect.sh', '配布,CI'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0);
-  const lines = result.stdout.trim().split('\n');
-  assert.ok(lines.length >= 2, 'header and at least one data line');
-  const headerCols = lines[0].split('\t');
-  assert.equal(headerCols.length, 5);
+  const trials = path.join(directory, '.benchmark', 'runs', 'fixture', 'trials');
+  mkdirSync(trials, { recursive: true });
+  const document = ['# 配布手順', 'テスト用本文'.repeat(20), '## 動作確認', '```md', '## CI に渡す例', '```', ''].join('\n');
+  writeFileSync(path.join(trials, `specification_fixture_${'0'.repeat(26)}.md`), document, 'utf8');
 
-  const seenGroups = new Set();
-  for (let i = 1; i < lines.length; i++) {
-    const row = lines[i].split('\t');
-    assert.equal(row.length, 5);
-    seenGroups.add(row[0]);
-    const outOfScope = parseInt(row[3], 10);
-    assert.ok(!Number.isNaN(outOfScope) && outOfScope >= 0);
-  }
-  assert.ok(seenGroups.size > 0);
+  const row = ['fixture', Buffer.byteLength(document), 2, 1, 1].join('\t');
+  assert.deepEqual(runScript(script, ['配布,CI'], directory), [header, row]);
 });
