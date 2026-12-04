@@ -62,17 +62,17 @@ owner: ai
    - 上流セッションの確定成果物が変更（改変）された場合、下流セッションは直ちに `SUPERSEDED` 状態へ遷移し、追加のコミットや採点は拒絶（`E_SUPERSEDED`）される。
 2. **リベース (`rebase`)**:
    - `escalate(action: "rebase")` により、改定された上流との差分を自動検査し、影響を受けた評価基準のみを特定して再採点対象とし、状態を `DRAFTING` へ復帰させる。
-   - v1 セッションでは、`upstream` 根拠の抜粋が新しい上流本文に残る基準を引き継ぐ。
-   - v2 セッション（§3.3）では、サーバが新旧の上流成果物から変更キーを導出する。
+   - 再利用が無効の場合は、従来どおり `upstream` 根拠の抜粋を新しい上流本文と照合する。
+   - 再利用が有効な場合（§3.3）、サーバが新旧の上流成果物から変更キーを導出する。
      - `plan` 上流はタスク ID 単位（`upstream:<id>`）、`fileset` 上流はファイルパス単位（`artifact:<path>`）で比較する。
      - タスク・ファイル以外の部分が変わった場合、または差分を導出できない場合は「不明」とみなす。
-   - v2 で基準を引き継ぐ条件は次のとおり。1つでも欠けると、その基準を再採点対象にする（fail-closed）。
+   - 再利用を有効にしたときの引継ぎ条件は次のとおり。1つでも欠けると、その基準を再採点対象にする。
      - 前周の採点に `dependency_declaration` と `context_key` がある。
      - 宣言した依存キーがすべて既知のキーである。
      - 依存キーが変更キーに含まれない。
      - `upstream` 根拠の抜粋が新しい上流本文に残っている。
    - `criterion_dependency_graph`（依存元 → 依存先の基準 ID）があれば、無効化を依存先の基準へ伝播する。
-   - v2 のリベース結果は `session.verified_reuse`（新しい上流ダイジェストと引継ぎ基準 ID）に残る。次の `score_submit` がこれを参照し、消去する。
+   - 再利用が有効な場合のリベース結果は `session.verified_reuse`（新しい上流ダイジェストと引継ぎ基準 ID）に残る。次に `score_submit` が採点を受理したときに消去する。採点済みのラウンドを再開する場合は、新しいラウンドを割り当てて既存の採点記録を残す。
 3. **差し戻し (`kickback`)**:
    - 実装中に上流仕様の欠陥を発見した場合、`escalate(action: "kickback")` を提起する。下流セッションは `FROZEN` 状態（`E_FROZEN`）で凍結され、上流セッションの再改定を行う。実行前に request_human(approval_action:"kickback", target_criteria) でチャット承認を求め、確認IDと返答原文を受け取る。
    - 上流が再び `FINAL` になったとき、ダイジェストがピンと異なれば下流は `SUPERSEDED` へ移り、`rebase` で再開する。
@@ -104,7 +104,7 @@ owner: ai
   - ワークスペース根は、データ保存先が `<workspace>/.strict-goal` ならその親、それ以外はデータ保存先自身とする。
   - 読み込めないファイルは照合対象から外す。
 - **抜粋照合の揺れ吸収 (`matchesExcerpt`)**: `locator` / `upstream` 根拠の照合は、NFC 正規化・改行統一・行末空白除去の後に部分一致を見る。一致しない場合、連続する空白・改行を1個の空白に畳んで再照合する。
-- **v2 強制ステージの厳密照合**: v2 強制ステージ（§3.3）では、採点前の事前検証で `locator` の `excerpt` がコミット時の保存バイトにそのまま含まれることを要求する。揺れ吸収と個別ファイル照合は適用しない。不一致は `E_EVIDENCE_EXCERPT_MISMATCH` で拒否する。
+- **厳密な引用照合**: 合否が `v2` の場合（§3.3）、採点前の事前検証で `locator` の `excerpt` がコミット時の保存バイトにそのまま含まれることを要求する。`reuse_criterion_ids` の根拠にも同じ条件を適用する。不一致は `E_EVIDENCE_EXCERPT_MISMATCH` で拒否する。
 - **実行・テスト根拠**: 個別ファイルのコード実装やテスト結果の正当性は、`kind: "command"` 根拠（終了コード 0、標準出力ハッシュ、`target_digest`）によって証明する。
 
 ---
@@ -157,29 +157,31 @@ owner: ai
 v2 評価ポリシーは、条件変化と品質改善を区別し、未解決課題を台帳で追跡する仕組みである。ラウンドとトークンの削減を目的とする。移行手順の詳細は [strict-goal-round-reduction-migration.md](../guides/strict-goal-round-reduction-migration.md) にある。
 
 #### ステージとセッションへの固定
-- 環境変数 `STRICT_GOAL_ROUND_REDUCTION_STAGE` が新規セッションのステージを決める。既定は `v1`。
+- 環境変数 `STRICT_GOAL_ROUND_REDUCTION_STAGE` が新規セッションのステージを決める。未設定時の既定は `dual-read`。
 - ステージは `v1` / `observe-only` / `dual-read` / `enforce-new-session` / `default-on` の5種類。未知の値は `E_SESSION_POLICY_INVALID` になる。
-- `loop_open(create)` は `session.json` の `evaluation_policy`（`schema_version`, `policy_version`, `stage`）にステージを固定する。
-  - `v1` は `schema_version: 1`、それ以外は `schema_version: 2` になる。
+- `loop_open(create)` はステージと、各環境変数で上書きした機能の値を `session.json` の `evaluation_policy.features` に固定する。`loop_open` と `loop_state` の応答から確認できる。
+  - `STRICT_GOAL_EVALUATION_VERDICT` は `v1` / `warn` / `v2`、`STRICT_GOAL_EVALUATION_RECORD` と `STRICT_GOAL_EVALUATION_REUSE` は `0` / `1` を指定する。
+  - 合否が `v1` で記録と再利用がともに無効の場合は `schema_version: 1`。それ以外は `schema_version: 2` になる。
 - 再開・reopen・kickback は作成時のポリシーを保つ。環境変数の変更は新規セッションだけに効く。
 - `evaluation_policy` を持たない旧セッションは、読み込み時に v1 として扱う。ファイルは書き換えない。
 - 固定値の組み合わせが矛盾するセッションは `E_SESSION_POLICY_INVALID` で読み込みを拒否する。
 - サーバはステージを自動で進めない。
 
-| ステージ | 挙動 |
-|---|---|
-| `v1` | 従来の採点・完了判定のみ。 |
-| `observe-only` | v2 の評価コンテキストと課題台帳を記録する。完了判定は v1 のまま。 |
-| `dual-read` | `observe-only` に加え、v2 で拒否される提出を `warnings`（`v2_` 接頭辞）で知らせる。 |
-| `enforce-new-session` / `default-on` | v2 の要件を強制する（以下「v2 強制ステージ」）。 |
+| ステージ | 合否 | 記録 | 再利用 |
+|---|---|---|---|
+| `v1` | `v1` | 無効 | 無効 |
+| `observe-only` | `v1` | 有効 | 無効 |
+| `dual-read`（既定） | `warn` | 有効 | 無効 |
+| `enforce-new-session` / `default-on` | `v2` | 有効 | 有効 |
+
+合否が `warn` の場合、サーバは v1 のルールで合否を判定し、v2 の警告を `warnings` に返す。合否が `v2` の場合は v2 の要件を強制する。記録の設定は v2 の課題台帳、コンテキスト履歴、計測を制御する。通常のラウンド記録と、合否や再利用の検証に必要な直近の評価条件は保持する。
 
 #### 評価コンテキスト (`evaluation_context`)
 - `score_submit` は任意入力 `evaluation_context.snapshot` を受け取る。5種のダイジェスト（`artifact_digest`, `scope_digest`, `rubric_digest`, `environment_digest`, `test_selection_digest`）を持つ。
-- v1 セッションへの `evaluation_context` または `dependency_declaration` の送信は `E_SESSION_POLICY_INVALID` で拒否する。
-- v2 強制ステージでは5種すべてが必須である。`artifact_digest` と `rubric_digest` はセッションの値と一致しなければならない。違反は `E_EVALUATION_CONTEXT_INVALID` になる。
-- `dual-read` で `evaluation_context` が無い場合、`warnings` に `v2_context_required` が付く。
-- 受理したスナップショットは `evaluation-context.json` にハッシュ連鎖付きで追記する。
-- v2 の非強制ステージで `evaluation_context` が無い場合、サーバは成果物・ルーブリックのダイジェストだけを記録する。残りは `unknown_fields` として残す。
+- `schema_version: 1` のセッションへの `evaluation_context` または `dependency_declaration` の送信は `E_SESSION_POLICY_INVALID` で拒否する。
+- 合否が `v2` の場合と `reuse_criterion_ids` を指定する場合は5種すべてが必須である。`artifact_digest` と `rubric_digest` はセッションの値と一致しなければならない。違反は `E_EVALUATION_CONTEXT_INVALID` になる。
+- 合否が `warn` でコンテキストが不足・不一致の場合、`warnings` に `v2_context_required` が付く。
+- 記録が有効な場合、受理したスナップショットを `evaluation-context.json` にハッシュ連鎖付きで追記する。提出にスナップショットが無ければ成果物・ルーブリックのダイジェストを記録し、残りを `unknown_fields` とする。
 
 #### 条件変化の承認束縛
 - サーバは前回のスナップショットと比べ、スコープ・ルーブリック・環境・テスト選択のダイジェスト変化を検出する。
@@ -194,34 +196,36 @@ v2 評価ポリシーは、条件変化と品質改善を区別し、未解決�
 | `environment_change` | `E_ENVIRONMENT_APPROVAL_REQUIRED` |
 | `test_selection_change` | `E_TEST_SELECTION_CHANGED` |
 
-- v2 強制ステージ以外では、これらは拒否にならない。`dual-read` だけ `warnings` に出す。
+- 合否が `v2` の場合はこれらのエラーで拒否し、`warn` では `warnings` に出す。条件変化の承認を確認できなかった提出では、評価の再利用を拒否する。
 - 採点を受理すると、使った承認束縛を消費済みとして追記する。
 - 承認束縛を作る MCP ツール経路は現時点で無い（`recordApprovalBinding` はサーバ内部関数）。（要確認: 承認束縛の作成手段）
 
 #### 品質差分 (`quality_delta`)
 - 受理した採点の記録と応答は `quality_delta` を持つ。
   - `artifact_improved`: 条件変化が無く、加重平均が前周より上がった場合に `true`。
-  - `condition_changed`: 承認済みの条件変化を含む場合に `true`。
+  - `condition_changed`: 採点時に条件変化を検出したか、承認済みの条件変化を含む場合に `true`。
 
 #### 合格未満スコアの束縛
-- v2 強制ステージでは、`pass_score` 未満の基準に次の3点を要求する。欠けると `E_ISSUE_BINDING_REQUIRED` で拒否する。
+- 合否が `v2` の場合、`pass_score` 未満の基準に次の3点を要求する。欠けると `E_ISSUE_BINDING_REQUIRED` で拒否する。
   - `locator` と `excerpt` が空でない `locator` 根拠（アンカー）
   - 1件以上の根拠
   - `none` 以外の `weakness`（解消条件）
-- `dual-read` ではこの違反を `warnings` に出すだけにする。
+- 合否が `warn` の場合はこの違反を `warnings` に出す。
 
 #### 依存宣言と評価の再利用
 - 各採点は任意の `dependency_declaration` を持てる。宣言は成果物パス・上流契約 ID・スコープ・ルーブリック条項・根拠種別・検証環境キーの6配列からなる。
 - 成果物パスと上流契約 ID が両方空の宣言は無効として扱う。
-- v2 強制ステージでは、サーバが基準ごとに `context_key` を算出する。入力は基準 ID・ルーブリック・依存値・環境・根拠集合のダイジェストである。
+- 再利用が有効で完全なコンテキストを受理した場合、サーバが基準ごとに `context_key` を算出する。入力は基準 ID・ルーブリック・依存値・環境・根拠集合のダイジェストである。
 - 次の条件をすべて満たす基準は `evaluation_basis: "reused"` になる。それ以外は `"fresh"` になる。
   - 前周に合格し、`context_key` とスコアが前周と同じ。
   - 直前のリベースがその基準を引継ぎ対象にした（`verified_reuse`）。
-  - `locator` 根拠を含む。
-- 全基準が `reused` のまま `FINAL` になる場合、サーバは全基準を `fresh` に戻す。
+  - 下流の成果物ダイジェストが前回と同じで、`locator` 根拠を含む。
+- リベース後の `next_action.reuse_candidate_ids` から選んだ ID を `reuse_criterion_ids` に渡すと、その基準の `scores` の行を省略できる。サーバが保存済み採点と根拠を現在のコンテキスト・成果物で検証し、合否の集計に使う。省略して再利用した基準の ID は受理したラウンドの `submission.reuse_criterion_ids` に記録する。
+- 各基準を一度だけ指定し、少なくとも1基準を新規採点する。条件が一致しない基準の再利用は `E_INCOMPLETE_SCORES` で拒否し、`reuse_unavailable` に新規採点が必要な ID を返す。従来どおり全基準を提出する方法も使える。
+- 再利用が無効な場合、リベース時は従来の上流引用の再照合を使う。次のラウンドでは全基準の新規採点を受け取る。
 
 #### 課題台帳 (`issue-ledger.jsonl`)
-- v2 セッション（`schema_version: 2`）では、不合格の基準ごとに課題 `ISS-score-<criterion_id>` を台帳へ追記する。
+- 記録が有効な場合、不合格の基準ごとに課題 `ISS-score-<criterion_id>` を台帳へ追記する。後の採点でその基準が合格すると、採点の受理時に課題を `resolved` にする。再び不合格になると同じ課題を `reopened` にする。
 - 各イベントは連番と前イベントのハッシュを持つ（追記専用のハッシュ連鎖）。
 - 不正な遷移は `E_ISSUE_STATE_INVALID` で拒否する。
 
@@ -236,10 +240,11 @@ stateDiagram-v2
 - 応答の `issue_summary` は未解決の blocking 課題を最大3件 `must_fix` に並べる。
   - 並び順は重大度の降順、影響基準数の降順、初出の古い順。
   - `unresolved_count`、表示外の件数、`ledger_ref`（パス・イベント数・先頭ハッシュ）も返す。
-- v2 強制ステージでは、未解決の blocking 課題が残る間は `FINAL` を出さない（`E_ISSUE_STATE_INVALID`）。`dual-read` では `warnings` に出す。
+- 合否が `v2` の場合、未解決の blocking 課題が残る間は `FINAL` を出さない（`E_ISSUE_STATE_INVALID`）。`warn` の場合は `warnings` に出す。
+- 採点由来の課題を同じ提出で解決できる場合は、その解決後の状態で完了可否を判定する。ほかの未解決課題などで採点が拒否された場合は、課題の解決を記録しない。
 
 #### ラウンド計測
-- v2 セッションの受理記録は `metrics` を持つ。フェーズ・周回・スナップショットダイジェスト・fresh/reused 件数・無効化理由・課題イベント・トークン・時間内訳を含む。
+- 記録が有効な場合、受理記録は `metrics` を持つ。フェーズ・周回・スナップショットダイジェスト・fresh/reused 件数・無効化理由・課題イベント・トークン・時間内訳を含む。
 - 観測できない値は `unknown` とする。0 や推定値で埋めない。
 
 #### サーバ経路に未接続の部品
@@ -300,7 +305,8 @@ STALLED時の標準承認はチャットでの明示的な返答を待ち、確�
 - **不変仕様 $P$ (`immutable_spec`)**: `task`, `loop_mode`, `criteria_summary`, `allowed_tools`
 - **カノニカル状態 $\Sigma_t$ (`canonical_state`)**: `session_id`, `round`, `state`, `must_fix`, `trial_history`, `counters`, `policy`
 - **最新観測 $O_t$ (`recent_observation`)**: コミット受信（`commit_ack`）または評価結果判定（`eval_verdict`）の要約
-- **課題台帳の反映**: 課題台帳にイベントがある場合、`canonical_state.must_fix` は台帳の未解決課題（最大3件）になる。`unresolved_count`、`undisplayed_issue_ids`、`ledger_ref` も加わる。
+- `canonical_state.must_fix` は前回の採点から引き継いだ修正対象のルーブリック基準 ID を優先順に返す。次の `artifact_commit.addresses` にそのまま渡せる。
+- 課題台帳にイベントがある場合、上位3件の未解決課題 ID を `canonical_state.unresolved_issue_ids` に返す。未解決総数は `unresolved_count`、残りの ID は `undisplayed_issue_ids`、台帳への参照は `ledger_ref` で取得できる。
 - **承認待ちの反映**: 保留中の承認がある場合、`recent_observation` は承認待ちの要約と保留中の `next_action` を持つ。
 - **試行履歴 (`trial_history.json`)**: セッション中に訪問したファイル（`visited_files`）および棄却された仮説（`failed_hypotheses`）を記録し、エージェントの堂々巡り探索を防止。
 
@@ -488,10 +494,10 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
 - **確認ID (`escalation_id`)**: サーバが発行する、保留中の人間承認の識別子。1回だけ消費できる。
 - **返答原文 (`human_reply`)**: 承認時にエージェントが渡す、ユーザーのチャット返答そのもの。
 - **v2 評価ポリシー**: セッション作成時に固定する、ラウンド削減用の評価規則（§3.3）。
-- **ステージ (`stage`)**: v2 評価ポリシーの段階。`v1` から `default-on` までの5種類。
-- **v2 強制ステージ**: `enforce-new-session` と `default-on` の総称。v2 の要件違反を拒否する。
+- **ステージ (`stage`)**: 合否・記録・再利用の既定値をまとめた設定。`v1` から `default-on` までの5種類。
+- **合否の `v2` 設定**: v2 の採点要件違反を拒否する。`enforce-new-session` と `default-on` の既定値。
 - **評価コンテキスト (`evaluation_context`)**: 採点時の成果物・スコープ・ルーブリック・環境・テスト選択のダイジェストの組。
-- **条件変化**: 評価コンテキストのうち、成果物以外のダイジェストの変化。承認束縛が必要になる。
+- **条件変化**: 評価コンテキストのうち、成果物以外のダイジェストの変化。合否が `v2` の場合は承認束縛が必要になる。
 - **承認束縛 (approval binding)**: 条件変化1件を変更前後のダイジェストに結び付けた承認記録。1回だけ消費できる。
 - **課題台帳 (`issue-ledger.jsonl`)**: 課題の開設・再確認・解決・再開をハッシュ連鎖で追記する記録。
 - **依存宣言 (`dependency_declaration`)**: 採点がどの成果物パス・上流契約などに依存するかの宣言。評価の再利用判定に使う。

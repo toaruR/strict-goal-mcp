@@ -119,6 +119,8 @@ export function loopOpenResume({ input, persistence }) {
       task: session.task,
       rubric,
       mustFix,
+      scoringSession: session,
+      evaluationPolicy: session.evaluation_policy,
     });
   });
 }

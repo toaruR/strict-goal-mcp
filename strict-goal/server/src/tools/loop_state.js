@@ -146,6 +146,8 @@ export function loopState({ input, persistence }) {
     loopMode: session.loop_mode,
     chainId: session.chain_id,
     task: session.task,
+    scoringSession: session,
+    evaluationPolicy: session.evaluation_policy,
     ...extra,
   });
 }

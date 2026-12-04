@@ -22,7 +22,9 @@ Your sole responsibility is to run the test suite, generate fileset/test evidenc
 2. **Commit Artifact**
    For fileset mode, calculate manifest via `node strict-goal/server/helper.js fileset <paths...>` and call `artifact_commit`.
 3. **Score & Submit**
-   Score all criteria with required rationales, weaknesses, and evidence, and call `score_submit`.
+   Cover every criterion through fresh scores or server-verified reuse in `score_submit`.
+   - Read `next_action`. For verified unchanged dependencies and context, move a selected `reuse_candidate_ids` entry from `scores` to `reuse_criterion_ids` and skip repeating its criterion-specific checks. Submit at least one fresh score and keep any required test inventory. If the server reports `reuse_unavailable`, score those criteria fresh.
+   - Compute context digests from the actual current scope, verification environment, and test selection. Use known dependency declarations to enable later reuse and leave unknown dependencies undeclared.
 4. **Report Back**
    Return a minimal transaction summary:
    - `status`: SUCCESS or REVISE
@@ -45,6 +47,7 @@ Your sole responsibility is to run the test suite, generate fileset/test evidenc
 - While waiting, do not modify artifacts, score, or restart. Recover the pending ID through loop_state(projection:"skill_state"). Existing pending records from earlier servers work through chat; no file contents or secrets authorize an action. Never fall back to reading a secret file.
 
 ## V2 evaluation procedure
+- Follow the pinned verdict policy reported by the server. Enforce the approval requirements in these probes when the verdict setting is `v2`. With `v1` or `warn`, report condition changes and score affected criteria fresh.
 - The worker prepares the evidence and probe results for handoff; only the verifier conducts scoring and submission.
 - Preserve the full issue ledger and evidence, including all unresolved issue IDs and ledger reference; the top three must_fix entries are only a bounded projection, not the complete ledger.
 - Before scoring, run bounded issue probe: check each blocking issue's anchor clause, evidence locator and digest, resolution condition and lifecycle; score below 9 requires these bindings, while score at least 9 requires no open blocking issue.

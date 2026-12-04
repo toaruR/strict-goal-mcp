@@ -302,6 +302,8 @@ export function artifactCommit({ input, persistence }) {
       artifact,
       warningHints: buildWarningHints(warnings, artifact),
       rubric,
+      scoringSession: session,
+      evaluationPolicy: session.evaluation_policy,
     });
   });
 }

@@ -19,9 +19,9 @@ import { escalate } from '../src/tools/escalate.js';
 let n = 0;
 const id = () => `migration-${++n}`;
 const rubric = { criteria: [{ id: 'works', statement: 'The implementation meets the stated requirement.', weight: 1, verification: 'manual', anchors: { 1: 'bad state', 5: 'fair state', 9: 'good state' } }] };
-function setup(stage) {
+function setup(stage, features = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'session-migration-'));
-  const persistence = { mode: 'durable', source: 'test', dir, roundReductionStage: stage };
+  const persistence = { mode: 'durable', source: 'test', dir, roundReductionStage: stage, roundReductionFeatures: features };
   const created = loopOpenCreate({ persistence, input: { mode: 'create', submission_id: id(), loop_mode: 'design', task: 'A sufficiently long session migration test task.', rubric } });
   const committed = artifactCommit({ persistence, input: { session_id: created.session_id, submission_id: id(), expected_round: 1, content: 'A precise piece of evidence for this test.', change_note: 'A sufficiently long change note for the artifact.' } });
   const input = { session_id: created.session_id, submission_id: id(), expected_round: 1, artifact_digest: committed.artifact.digest, scores: [{ criterion_id: 'works', score: 9, rationale: 'a'.repeat(45), weakness: 'b'.repeat(15), evidence: [{ kind: 'locator', locator: 'text', excerpt: 'A precise piece of evidence for this test.' }] }] };
@@ -104,6 +104,26 @@ test('dual-read warns on unapproved scope change without blocking v1 finalizatio
   assert.ok(result.warnings.includes('v2_E_SCOPE_APPROVAL_REQUIRED'));
 });
 
+test('v2 verdict validates scope changes with recording and reuse both disabled', () => {
+  const { persistence, created, input, dir } = setup('enforce-new-session', { record: false, reuse: false });
+  assert.deepEqual(created.evaluation_policy.features, { verdict: 'v2', record: false, reuse: false });
+  const { evaluation_context, ...withoutContext } = input;
+  assert.throws(() => scoreSubmit({ persistence, input: { ...withoutContext, submission_id: id() } }), { code: 'E_EVALUATION_CONTEXT_INVALID' });
+  input.scores[0].score = 8;
+  scoreSubmit({ persistence, input });
+  const sDir = path.join(dir, 'sessions', created.session_id);
+  assert.equal(fs.existsSync(path.join(sDir, 'evaluation-context.json')), false);
+  assert.equal(readIssueLedger(dir, created.session_id).length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(sDir, 'rounds', '1.json'), 'utf8')).metrics, undefined);
+  assert.equal(readSession(dir, created.session_id).last_evaluation.scores[0].context_key, undefined);
+
+  artifactCommit({ persistence, input: { session_id: created.session_id, submission_id: id(), expected_round: 2,
+    content: 'A precise piece of evidence for this test.', change_note: 'A sufficiently long change note for the artifact.', addresses: ['works'] } });
+  const changed = { snapshot: { ...evaluation_context.snapshot, scope_digest: `sha256:${'d'.repeat(64)}` } };
+  assert.throws(() => scoreSubmit({ persistence, input: { ...input, submission_id: id(), expected_round: 2, evaluation_context: changed } }),
+    { code: 'E_SCOPE_APPROVAL_REQUIRED' });
+});
+
 test('public v2 scoring uses fresh evaluations when dependency declarations are unknown', () => {
   const { persistence, created, input, dir } = setup('enforce-new-session');
   const content = 'A precise piece of evidence for this test.';
@@ -128,9 +148,10 @@ test('an unknown dependency declaration remains fresh on a matching second score
   assert.equal(result.evaluation.per_criterion[0].evaluation_basis, 'fresh');
 });
 
-function setupRebaseScores(ambiguous = false, fileset = false, corrupt = false, corruptOutput = false) {
+function setupRebaseScores({ ambiguous = false, fileset = false, corrupt = false, corruptOutput = false,
+  stage = 'enforce-new-session', features = {}, changeLocalArtifact = false, onlyStableDependencies = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-rebase-'));
-  const persistence = { mode: 'durable', source: 'test', dir, roundReductionStage: 'enforce-new-session' };
+  const persistence = { mode: 'durable', source: 'test', dir, roundReductionStage: stage, roundReductionFeatures: features };
   const open = (rubricValue) => loopOpenCreate({ persistence, input: { mode: 'create', submission_id: id(), loop_mode: 'design', task: 'A sufficiently long task for rebase integration testing.', rubric: rubricValue } });
   const upstream = open(rubric);
   const items = [{ id: 'T001', description: 'original contract' }, { id: 'T002', description: 'stable contract' }];
@@ -160,12 +181,13 @@ function setupRebaseScores(ambiguous = false, fileset = false, corrupt = false, 
   rawDownstream.upstream = { session_id: upstream.session_id, artifact_digest: oldArtifact.digest };
   fs.writeFileSync(downstreamPath, JSON.stringify(rawDownstream));
   const content = 'A precise piece of evidence for this test.';
-  const commit = (round, addresses) => artifactCommit({ persistence, input: { session_id: downstream.session_id, submission_id: id(), expected_round: round, content, change_note: 'A sufficiently long change note for this round.', ...(addresses ? { addresses } : {}) } });
+  const commit = (round, addresses, body = content) => artifactCommit({ persistence, input: { session_id: downstream.session_id, submission_id: id(), expected_round: round, content: body, change_note: 'A sufficiently long change note for this round.', ...(addresses ? { addresses } : {}) } });
   const firstCommit = commit(1);
   const snapshot = { artifact_digest: firstCommit.artifact.digest, rubric_digest: readSession(dir, downstream.session_id).rubric_digest, scope_digest: `sha256:${'a'.repeat(64)}`, environment_digest: `sha256:${'b'.repeat(64)}`, test_selection_digest: `sha256:${'c'.repeat(64)}` };
   const declaration = (contract) => ({ artifact_paths: fileset ? [contract] : [], upstream_contract_ids: fileset ? [] : [contract], scope_ids: [], rubric_clause_ids: [], evidence_kinds: ['locator'], verification_env_keys: [] });
   const score = (criterionId, value, contract) => ({ criterion_id: criterionId, score: value, rationale: 'a'.repeat(45), weakness: 'b'.repeat(15), evidence: [{ kind: 'locator', locator: 'text', excerpt: content }], dependency_declaration: declaration(contract) });
-  const scores = [score('changed', 8, fileset ? 'src/a.js' : 'T001'), score('stable', 9, fileset ? 'src/b.js' : 'T002')];
+  const scores = [score('changed', onlyStableDependencies ? 9 : 8, fileset ? 'src/a.js' : onlyStableDependencies ? 'T002' : 'T001'),
+    score('stable', 9, fileset ? 'src/b.js' : 'T002')];
   scoreSubmit({ persistence, input: { session_id: downstream.session_id, submission_id: id(), expected_round: 1, artifact_digest: firstCommit.artifact.digest, evaluation_context: { snapshot, condition_changes: [] }, scores } });
   const newTasks = [{ ...items[0], description: 'changed contract' }, items[1], ...(ambiguous ? [items[1]] : [])];
   const newFiles = [file('src/a.js', 'c'), oldFiles[1], ...(ambiguous ? [oldFiles[1]] : [])];
@@ -182,27 +204,95 @@ function setupRebaseScores(ambiguous = false, fileset = false, corrupt = false, 
   loopState({ persistence, input: { session_id: downstream.session_id } });
   const rebase = escalate({ persistence, input: { session_id: downstream.session_id, submission_id: id(), action: 'rebase', upstream_digest: newArtifact.digest, note: 'a'.repeat(45) } });
   const session = readSession(dir, downstream.session_id);
-  const committed = commit(session.round, ['changed']);
-  const result = scoreSubmit({ persistence, input: { session_id: downstream.session_id, submission_id: id(), expected_round: session.round, artifact_digest: committed.artifact.digest, evaluation_context: { snapshot, condition_changes: [] }, scores } });
-  return { rebase, session, result };
+  const committed = commit(session.round, ['changed'], changeLocalArtifact ? `${content}\nThe local artifact is different.` : content);
+  const input = { session_id: downstream.session_id, expected_round: session.round, artifact_digest: committed.artifact.digest,
+    evaluation_context: { snapshot: { ...snapshot, artifact_digest: committed.artifact.digest }, condition_changes: [] }, scores };
+  const submit = (overrides = {}) => scoreSubmit({ persistence, input: { ...input, submission_id: id(), ...overrides } });
+  return { persistence, rebase, session, committed, input, submit };
 }
 
 test('public rebase and scoring derive changed contracts from fixed bytes and mix fresh and reused criteria', () => {
-  const { session, result } = setupRebaseScores();
+  const { session, submit } = setupRebaseScores();
+  const result = submit();
   assert.deepEqual(session.verified_reuse.changed_keys, ['upstream:T001']);
   assert.deepEqual(session.verified_reuse.criterion_ids, ['stable']);
   assert.deepEqual(result.evaluation.per_criterion.map((c) => c.evaluation_basis), ['fresh', 'reused']);
 });
 
+test('v1 verdict can keep v2 records and reuse a score without resubmitting its evidence', () => {
+  const { persistence, session, committed, input, submit } = setupRebaseScores({ stage: 'v1', features: { record: true, reuse: true } });
+  const optional = committed.next_action;
+  assert.deepEqual(optional.reuse_candidate_ids, ['stable']);
+  assert.deepEqual(optional.input_skeleton.reuse_criterion_ids, []);
+  assert.deepEqual(loopState({ persistence, input: { session_id: input.session_id, projection: 'skill_state', include: [] } }).next_action.reuse_candidate_ids, ['stable']);
+  assert.deepEqual(loopOpenResume({ persistence, input: { mode: 'resume', session_id: input.session_id, submission_id: id() } }).next_action.reuse_candidate_ids, ['stable']);
+  const fresh = { ...input.scores[0], score: 9 };
+  const partial = { scores: [fresh], reuse_criterion_ids: ['stable'] };
+
+  assert.throws(() => submit({ ...partial, reuse_criterion_ids: ['changed'] }), { code: 'E_INCOMPLETE_SCORES' });
+  assert.throws(() => submit({ ...partial, scores: input.scores }), { code: 'E_INCOMPLETE_SCORES' });
+  assert.throws(() => submit({ ...partial, scores: [] }), { code: 'E_VALIDATION' });
+  const { evaluation_context: _, ...withoutContext } = input;
+  assert.throws(() => scoreSubmit({ persistence, input: { ...withoutContext, ...partial, submission_id: id() } }),
+    { code: 'E_EVALUATION_CONTEXT_INVALID' });
+  const changedContext = { snapshot: { ...input.evaluation_context.snapshot, test_selection_digest: `sha256:${'d'.repeat(64)}` } };
+  assert.throws(() => submit({ ...partial, evaluation_context: changedContext }), { code: 'E_INCOMPLETE_SCORES' });
+  const result = submit(partial);
+  assert.equal(result.state, 'FINAL');
+  assert.deepEqual(result.evaluation.per_criterion.map(({ score, evaluation_basis }) => [score, evaluation_basis]), [[9, 'fresh'], [9, 'reused']]);
+  assert.equal(result.evaluation.issue_summary.unresolved_count, 0);
+  const record = JSON.parse(fs.readFileSync(path.join(persistence.dir, 'sessions', input.session_id, 'rounds', `${session.round}.json`), 'utf8'));
+  assert.deepEqual(record.submission.reuse_criterion_ids, ['stable']);
+  assert.equal(record.metrics.fresh_count, 1);
+  assert.equal(record.metrics.reused_count, 1);
+});
+
+test('reuse can work without v2 records and is refused when the local artifact changes', () => {
+  for (const changeLocalArtifact of [false, true]) {
+    const { committed, input, submit } = setupRebaseScores({ stage: 'v1', features: { reuse: true }, changeLocalArtifact });
+    const partial = { scores: [input.scores[0]], reuse_criterion_ids: ['stable'] };
+    if (changeLocalArtifact) {
+      assert.equal(committed.next_action.reuse_candidate_ids, undefined);
+      assert.throws(() => submit(partial), { code: 'E_INCOMPLETE_SCORES' });
+    } else {
+      const result = submit(partial);
+      assert.equal(result.evaluation.issue_summary, undefined);
+      assert.equal(result.evaluation.per_criterion[1].evaluation_basis, 'reused');
+    }
+  }
+});
+
+test('dual-read with reuse disabled uses legacy rebase invalidation and still requires fresh scores', () => {
+  const { session, committed, input, submit } = setupRebaseScores({ stage: 'dual-read' });
+  assert.equal(session.verified_reuse, undefined);
+  assert.equal(session.last_evaluation.scores.length, 2);
+  assert.equal(committed.next_action.reuse_candidate_ids, undefined);
+  assert.throws(() => submit({ scores: [input.scores[0]], reuse_criterion_ids: ['stable'] }), { code: 'E_INCOMPLETE_SCORES' });
+  assert.deepEqual(submit().evaluation.per_criterion.map((score) => score.evaluation_basis), ['fresh', 'fresh']);
+});
+
+test('rebase preserving every score starts a new round when the prior round was already recorded', () => {
+  const { persistence, session, input, submit } = setupRebaseScores({ onlyStableDependencies: true });
+  assert.equal(session.round, 2);
+  assert.equal(session.last_evaluation.round, 1);
+  assert.deepEqual(session.verified_reuse.criterion_ids, ['changed', 'stable']);
+  assert.equal(submit({ scores: [input.scores[0]], reuse_criterion_ids: ['stable'] }).state, 'FINAL');
+  const rounds = path.join(persistence.dir, 'sessions', input.session_id, 'rounds');
+  assert.ok(fs.existsSync(path.join(rounds, '1.json')));
+  assert.ok(fs.existsSync(path.join(rounds, '2.json')));
+});
+
 test('ambiguous upstream IDs invalidate all criteria despite self-reported dependencies', () => {
-  const { session, result } = setupRebaseScores(true);
+  const { session, submit } = setupRebaseScores({ ambiguous: true });
+  const result = submit();
   assert.equal(session.verified_reuse.changed_keys, null);
   assert.deepEqual(session.verified_reuse.criterion_ids, []);
   assert.deepEqual(result.evaluation.per_criterion.map((c) => c.evaluation_basis), ['fresh', 'fresh']);
 });
 
 test('public rebase and scoring derive file changes from committed manifest bytes', () => {
-  const { session, result } = setupRebaseScores(false, true);
+  const { session, submit } = setupRebaseScores({ fileset: true });
+  const result = submit();
   assert.deepEqual(session.verified_reuse.changed_keys, ['artifact:src/a.js']);
   assert.deepEqual(session.verified_reuse.criterion_ids, ['stable']);
   assert.deepEqual(result.evaluation.per_criterion.map((c) => c.evaluation_basis), ['fresh', 'reused']);
@@ -210,7 +300,8 @@ test('public rebase and scoring derive file changes from committed manifest byte
 
 test('ambiguous fileset paths or digest mismatch force fresh public evaluations', () => {
   for (const [ambiguous, corrupt, corruptOutput] of [[true, false, false], [false, true, false], [false, false, true]]) {
-    const { session, result } = setupRebaseScores(ambiguous, true, corrupt, corruptOutput);
+    const { session, submit } = setupRebaseScores({ ambiguous, fileset: true, corrupt, corruptOutput });
+    const result = submit();
     assert.equal(session.verified_reuse.changed_keys, null);
     assert.deepEqual(session.verified_reuse.criterion_ids, []);
     assert.deepEqual(result.evaluation.per_criterion.map((c) => c.evaluation_basis), ['fresh', 'fresh']);

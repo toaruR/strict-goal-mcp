@@ -9,6 +9,7 @@ import { loadRubric } from '../rubric/store.js';
 import { MUST_FIX_MAX } from '../config/defaults.js';
 import { isCacheReuseEligible } from '../evaluation/cache_key.js';
 import { deriveUpstreamChanges } from './upstream_diff.js';
+import { evaluationFeatures } from '../policy/session_policy.js';
 
 function fail(code, message, detail = {}) {
   const err = new Error(message);
@@ -163,8 +164,8 @@ export function performRebase(dataDir, session, sDir, { newDigest }) {
   const invalidated = [];
   let declaredChanges = changedDependencyKeys(session);
   let knownUpstreamKeys = null;
-  const v2 = session.evaluation_policy?.schema_version === 2;
-  if (v2) {
+  const reuseEnabled = evaluationFeatures(session.evaluation_policy).reuse;
+  if (reuseEnabled) {
     declaredChanges = null;
     try {
       const oldBody = readArtifactContent(upstreamSDir, session.upstream.artifact_digest, upstreamSession.artifact_kind);
@@ -183,12 +184,12 @@ export function performRebase(dataDir, session, sDir, { newDigest }) {
   const declaredInvalidated = declaredChanges === null ? new Set() : calculateInvalidatedCriteria(previousScores, {
     changedDependencyKeys: declaredChanges,
     criterionGraph: session.criterion_dependency_graph,
-    environmentKnown: v2 ? true : session.verification_environment_digest !== 'unknown',
+    environmentKnown: reuseEnabled ? true : session.verification_environment_digest !== 'unknown',
   });
   for (const scoreEntry of previousScores) {
     const declared = dependencyKeys(scoreEntry) !== null;
     const declaration = scoreEntry.dependency_declaration;
-    const supportedDependencies = !v2 || (knownUpstreamKeys !== null && (upstreamSession.artifact_kind === 'plan'
+    const supportedDependencies = !reuseEnabled || (knownUpstreamKeys !== null && (upstreamSession.artifact_kind === 'plan'
       ? declaration?.upstream_contract_ids?.every((key) => knownUpstreamKeys.has(key))
       : upstreamSession.artifact_kind === 'fileset'
         ? declaration?.upstream_contract_ids?.length === 0 && declaration?.artifact_paths?.every((pattern) => [...knownUpstreamKeys].some((key) => pathMatches(pattern, key)))
@@ -197,8 +198,8 @@ export function performRebase(dataDir, session, sDir, { newDigest }) {
     const locatorPresent = (scoreEntry.evidence ?? []).every((e) => e.kind !== 'upstream' ||
       normalizedNewBody.includes(normalizeForMatch(e.excerpt)));
     const changedKeys = dependencyChanged || (!declared && legacyUpstreamInvalidation(scoreEntry, normalizedNewBody)) ? 1 : 0;
-    const environmentKnown = v2 ? Boolean(scoreEntry.context_key) : session.verification_environment_digest !== 'unknown';
-    if (v2 && (!declared || !supportedDependencies || declaredChanges === null || !scoreEntry.context_key)) {
+    const environmentKnown = reuseEnabled ? Boolean(scoreEntry.context_key) : session.verification_environment_digest !== 'unknown';
+    if (reuseEnabled && (!declared || !supportedDependencies || declaredChanges === null || !scoreEntry.context_key)) {
       invalidated.push(scoreEntry.criterion_id);
       continue;
     }
@@ -235,9 +236,9 @@ export function performRebase(dataDir, session, sDir, { newDigest }) {
   }
 
   session.state = 'DRAFTING';
-  if (invalidated.length > 0) session.round += 1;
+  if (invalidated.length > 0 || (reuseEnabled && session.last_evaluation?.round === session.round)) session.round += 1;
   session.upstream = { ...session.upstream, artifact_digest: newDigest, pinned_at: new Date().toISOString() };
-  if (v2) session.verified_reuse = { to_digest: newDigest, criterion_ids: carriedOver, changed_keys: declaredChanges === null ? null : [...declaredChanges] };
+  if (reuseEnabled) session.verified_reuse = { to_digest: newDigest, criterion_ids: carriedOver, changed_keys: declaredChanges === null ? null : [...declaredChanges] };
   session.updated_at = new Date().toISOString();
 
   const seq = nextRebaseSeq(sDir);

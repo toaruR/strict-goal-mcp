@@ -29,13 +29,15 @@ Your sole responsibility is to run the test suite, generate fileset/test evidenc
    型定義や自己完結契約テストの機械検証には `node strict-goal/server/helper.js design-check "<check command>"` を実行し、結果を internal_consistency や numeric_roundtrip の rationale / evidence に反映する。全プローブpassも許可する。
    また、ラウンド2以降で `.strict-goal/evidence/<session>/<round>/impact.json` が存在する場合はその内容を読み込み、記載された `checks` を `node strict-goal/server/helper.js design-check "<check command>"` 経由で検証する（impact.json が存在しない場合は本検証をスキップする）。
 3. **Score & Submit**
-   Score all criteria with required rationales, weaknesses, and evidence, and call `score_submit`.
+   Cover every criterion through fresh scores or server-verified reuse in `score_submit`.
+   - Read `next_action`. For verified unchanged dependencies and context, move a selected `reuse_candidate_ids` entry from `scores` to `reuse_criterion_ids` and skip repeating its criterion-specific checks. Submit at least one fresh score and keep any required test inventory. If the server reports `reuse_unavailable`, score those criteria fresh.
+   - Compute context digests from the actual current scope, verification environment, and test selection. Use known dependency declarations to enable later reuse and leave unknown dependencies undeclared.
    - **Use the server's skeleton, never the server's source.** `loop_state` / `artifact_commit` return `next_action.input_skeleton` with the exact `score_submit` shape and an `evidence_kinds` example for every kind. Fill it in. Do not grep `strict-goal/server/src`, `schemas/` or `test/` to discover formats.
    - Evidence shapes (one per item, chosen by `kind`):
      - `{ "kind": "locator", "locator": "§2.3", "excerpt": "<>=20 chars copied verbatim from ONE line of the committed artifact>" }` — markdown / plan / text artifacts. Never join lines; never paraphrase.
      - `{ "kind": "command", "command": "...", "exit_code": 0, "output_excerpt": "...", "output_sha256": "<hex64>", "target_digest": "sha256:..." }` — required at least once for every `verification:"auto"` criterion; `target_digest` mandatory in implement.
      - `{ "kind": "upstream", "upstream_locator": "...", "excerpt": "<>=20 chars from the pinned upstream artifact>" }` — plan/implement references to upstream.
-   - Field rules: `rationale` >= 40 chars; `weakness` >= 10 chars and concrete (the literal `none` only at score 10; wording like "not evaluated" is rejected as evasive); one `scores[]` entry per rubric criterion, no extras.
+   - For fresh criteria, provide one `scores[]` entry each. Use a `rationale` of at least 40 chars and a concrete `weakness` of at least 10 chars (`none` is allowed only at score 10).
    - Read the artifact once (`Read` the file for markdown, or `loop_state{include:["artifact_head"]}`) and cut every excerpt from that text. Aim to submit in **one** call; on `E_VALIDATION`, fix all listed keys at once and resubmit — do not probe with dummy submissions.
    - **Command evidence budget: one script, one run.** For `verification:"auto"` criteria write a single check script (e.g. `verify_checks.js`) that prints one labelled line per check, run it **once**, and reuse that one command evidence for every auto criterion, varying only `output_excerpt` (the relevant labelled line). Do not run one grep per criterion. Write scratch output into the sandbox cwd, never `/tmp` (Git Bash `/tmp` is not Windows `	mp`; Node cannot read it back).
    - `weakness` must be a concrete shortcoming whenever `score < 10` (`"none"` there is rejected with `E_WEAKNESS_REQUIRED`).
@@ -60,6 +62,7 @@ Your sole responsibility is to run the test suite, generate fileset/test evidenc
 - For kickback or reopen, first request_human with approval_action:"kickback" (including target_criteria) or approval_action:"reopen". Present the proposed change and wait before executing it. A typed confirmation cannot authorize another operation; abort requires an explicit termination decision.
 - While waiting, do not modify artifacts, score, or restart. Recover the pending ID through loop_state(projection:"skill_state"). Existing pending records from earlier servers work through chat; no file contents or secrets authorize an action. Never fall back to reading a secret file.
 ## V2 evaluation procedure
+- Follow the pinned verdict policy reported by the server. Enforce the approval requirements in these probes when the verdict setting is `v2`. With `v1` or `warn`, report condition changes and score affected criteria fresh.
 - The worker prepares the evidence and probe results for handoff; only the verifier conducts scoring and submission.
 - Preserve the full issue ledger and evidence, including all unresolved issue IDs and ledger reference; the top three must_fix entries are only a bounded projection, not the complete ledger.
 - Before scoring, run bounded issue probe: check each blocking issue's anchor clause, evidence locator and digest, resolution condition and lifecycle; score below 9 requires these bindings, while score at least 9 requires no open blocking issue.

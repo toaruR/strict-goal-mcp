@@ -159,10 +159,9 @@ export function readEvaluationContext(dataDir, sessionId) {
   return stored.records?.at(-1) ?? null;
 }
 
-export function deriveConditionChanges(dataDir, sessionId, context) {
-  const previous = readEvaluationContext(dataDir, sessionId);
+export function deriveConditionChanges(dataDir, sessionId, context, previousSnapshot = readEvaluationContext(dataDir, sessionId)?.snapshot) {
   const snapshot = redactContext(context);
-  if (!previous) return { snapshot, required: [] };
+  if (!previousSnapshot) return { snapshot, required: [] };
   const fields = [
     ['scope_digest', 'scope_change'],
     ['rubric_digest', 'rubric_change'],
@@ -170,10 +169,10 @@ export function deriveConditionChanges(dataDir, sessionId, context) {
     ['test_selection_digest', 'test_selection_change'],
   ];
   const required = fields
-    .filter(([field]) => previous.snapshot[field] !== undefined
+    .filter(([field]) => previousSnapshot[field] !== undefined
       && snapshot[field] !== undefined
-      && previous.snapshot[field] !== snapshot[field])
-    .map(([field, reason]) => ({ reason, before_digest: previous.snapshot[field], after_digest: snapshot[field] }));
+      && previousSnapshot[field] !== snapshot[field])
+    .map(([field, reason]) => ({ reason, before_digest: previousSnapshot[field], after_digest: snapshot[field] }));
   return { snapshot, required };
 }
 

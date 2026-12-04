@@ -53,19 +53,14 @@ export function projectSkillState({ dataDir, session }) {
 
   const trialHistory = readTrialHistory(dataDir, session.session_id);
 
- let mustFix = [];
- let issueSummary;
- try {
-   issueSummary = unresolvedIssueSummary(dataDir, session.session_id);
- } catch {
-   issueSummary = undefined;
- }
- if (issueSummary?.ledger_ref.event_count > 0) {
-   mustFix = issueSummary.must_fix;
- } else if (session.last_evaluation?.must_fix) {
-    mustFix = session.last_evaluation.must_fix.map((item) => {
-      return typeof item === 'string' ? item : item.criterion_id;
-    }).filter(Boolean);
+  const mustFix = (session.last_evaluation?.must_fix ?? [])
+    .map((item) => typeof item === 'string' ? item : item?.criterion_id)
+    .filter(Boolean);
+  let issueSummary;
+  try {
+    issueSummary = unresolvedIssueSummary(dataDir, session.session_id);
+  } catch {
+    issueSummary = undefined;
   }
 
   const canonicalState = {
@@ -77,11 +72,12 @@ export function projectSkillState({ dataDir, session }) {
     counters: session.counters,
     policy: session.policy,
   };
- if (issueSummary?.ledger_ref.event_count > 0) {
-   canonicalState.unresolved_count = issueSummary.unresolved_count;
-   canonicalState.undisplayed_issue_ids = issueSummary.undisplayed_issue_ids;
-   canonicalState.ledger_ref = issueSummary.ledger_ref;
- }
+  if (issueSummary?.ledger_ref.event_count > 0) {
+    canonicalState.unresolved_issue_ids = issueSummary.must_fix;
+    canonicalState.unresolved_count = issueSummary.unresolved_count;
+    canonicalState.undisplayed_issue_ids = issueSummary.undisplayed_issue_ids;
+    canonicalState.ledger_ref = issueSummary.ledger_ref;
+  }
 
   let recentObservation;
   if (session.state === 'COMMITTED' || session.state === 'SCORING') {

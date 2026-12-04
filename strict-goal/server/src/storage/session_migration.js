@@ -8,7 +8,13 @@ export function readSessionVersion(session) {
     error.code = 'E_SESSION_POLICY_INVALID';
     throw error;
   }
-  const expected = pinSessionPolicy(policy.stage);
+  const features = policy.features;
+  const expected = pinSessionPolicy(policy.stage, features === undefined ? {} : features);
+  if (features !== undefined && Object.keys(features).length !== Object.keys(expected.features).length) {
+    const error = new Error('incomplete pinned evaluation features');
+    error.code = 'E_SESSION_POLICY_INVALID';
+    throw error;
+  }
   if (policy.schema_version !== expected.schema_version || policy.policy_version !== expected.policy_version) {
     const error = new Error('inconsistent pinned evaluation policy');
     error.code = 'E_SESSION_POLICY_INVALID';

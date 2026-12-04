@@ -60,7 +60,7 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
   }
 
   const loopMode = input.loop_mode ?? 'design';
-  const evaluationPolicy = pinSessionPolicy(persistence.roundReductionStage);
+  const evaluationPolicy = pinSessionPolicy(persistence.roundReductionStage, persistence.roundReductionFeatures);
   if (loopMode === 'design' && input.upstream) {
     fail('E_UPSTREAM_NOT_ALLOWED', 'design mode must not specify upstream');
   }
@@ -144,7 +144,7 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
       rubric_version: 1,
       rubric_digest: savedRubric.rubric_digest,
       policy: savedRubric.policy,
-    evaluation_policy: evaluationPolicy,
+      evaluation_policy: evaluationPolicy,
       label: input.label ?? null,
       upstream: resolvedUpstream,
       chain_id: chainId,
@@ -176,6 +176,7 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
       loopMode,
       chainId,
       upstream: session.upstream,
+      evaluationPolicy,
     });
   });
 }

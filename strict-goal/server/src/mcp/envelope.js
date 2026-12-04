@@ -1,3 +1,6 @@
+import { reuseCandidates } from '../evaluation/reuse.js';
+import { evaluationFeatures } from '../policy/session_policy.js';
+
 const TERMINAL_STATES = new Set(['FINAL', 'FINAL_WITH_RELAXATION', 'ABORTED']);
 
 // next_action.input_skeleton は「次の呼び出しをそのまま埋めれば通る形」を返す。
@@ -24,7 +27,8 @@ const EVIDENCE_SKELETON = {
   },
 };
 
-export function scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric) {
+export function scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric, session, candidateIds = []) {
+  const features = evaluationFeatures(session?.evaluation_policy);
   let scoresSkeleton = [
     {
       criterion_id: '<every criterion id from rubric.criteria, one entry each>',
@@ -50,18 +54,34 @@ export function scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric) {
     });
   }
 
+  const notes = [
+    'verification:"auto" criteria need at least one kind:"command" evidence',
+    features.verdict === 'v2' ? 'fileset sessions: locator excerpts must match the committed manifest JSON verbatim'
+      : 'fileset sessions: locator excerpt can match either source file contents or the manifest JSON',
+    'do not read the server source to discover formats; this skeleton is authoritative',
+  ];
+  if (features.reuse) notes.push('Give known dependencies per criterion using dependency_declaration; omit the declaration when they are unknown.');
+  if (candidateIds.length) notes.push('If all current context digests still match, move selected reuse_candidate_ids from scores to reuse_criterion_ids; submit at least one fresh score.');
+
   return {
     session_id: sessionId ?? '<session_id>',
     submission_id: '<unique 8-64 chars [A-Za-z0-9._-]>',
     expected_round: round ?? 1,
     artifact_digest: artifactDigest ?? '<sha256:... returned by artifact_commit>',
     scores: scoresSkeleton,
+    ...(candidateIds.length ? { reuse_criterion_ids: [] } : {}),
+    ...(features.verdict === 'v2' || features.reuse ? { evaluation_context: { snapshot: {
+      artifact_digest: artifactDigest,
+      rubric_digest: session.rubric_digest,
+      scope_digest: '<SHA-256 of the current scope>',
+      environment_digest: '<SHA-256 of the current verification environment>',
+      test_selection_digest: '<SHA-256 of the current test selection>',
+    } } } : {}),
+    ...(features.reuse ? { dependency_declaration_shape: {
+      artifact_paths: [], upstream_contract_ids: [], scope_ids: [], rubric_clause_ids: [], evidence_kinds: [], verification_env_keys: [],
+    } } : {}),
     evidence_kinds: EVIDENCE_SKELETON,
-    notes: [
-      'verification:"auto" criteria need at least one kind:"command" evidence',
-      'fileset sessions: locator excerpt can match either source file contents or the manifest JSON',
-      'do not read the server source to discover formats; this skeleton is authoritative',
-    ],
+    notes,
   };
 }
 
@@ -82,12 +102,17 @@ export function artifactCommitSkeleton(sessionId, round, requiredAddress, budget
 }
 
 function defaultNextAction(state, ctx = {}) {
-  const { sessionId, round, artifactDigest, requiredAddress, budgetBytes, rubric } = ctx;
+  const { sessionId, round, artifactDigest, requiredAddress, budgetBytes, rubric, scoringSession } = ctx;
   if (state && TERMINAL_STATES.has(state)) {
     return { tool: 'audit_export', input_skeleton: { session_id: sessionId ?? '<session_id>', scope: 'session' } };
   }
   if (state === 'SCORING') {
-    return { tool: 'score_submit', input_skeleton: scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric) };
+    const candidateIds = scoringSession ? reuseCandidates(scoringSession).map((score) => score.criterion_id) : [];
+    return {
+      tool: 'score_submit',
+      input_skeleton: scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric, scoringSession, candidateIds),
+      ...(candidateIds.length ? { reuse_candidate_ids: candidateIds } : {}),
+    };
   }
   if (state === 'DRAFTING') {
     return { tool: 'artifact_commit', input_skeleton: artifactCommitSkeleton(sessionId, round, requiredAddress, budgetBytes) };
@@ -141,6 +166,8 @@ export function buildEnvelope({
   exportInfo,
   skillState,
   warningHints,
+  scoringSession,
+  evaluationPolicy,
 } = {}) {
   const envelope = {
     resultType: 'complete',
@@ -153,10 +180,11 @@ export function buildEnvelope({
     next_action: nextAction ?? defaultNextAction(state, {
       sessionId,
       round,
-      artifactDigest: artifact?.digest ?? currentArtifact?.digest,
+      artifactDigest: artifact?.digest ?? currentArtifact?.digest ?? scoringSession?.current_artifact?.digest,
       requiredAddress: Array.isArray(mustFix) && mustFix.length > 0 ? mustFix[0]?.criterion_id : undefined,
       budgetBytes: rubric?.policy?.artifact_budget_bytes,
       rubric,
+      scoringSession,
     }),
     warnings,
   };
@@ -187,6 +215,9 @@ export function buildEnvelope({
   if (reopened !== undefined) envelope.reopened = reopened;
   if (exportInfo !== undefined) envelope.export = exportInfo;
   if (skillState !== undefined) envelope.skill_state = skillState;
+  if (evaluationPolicy !== undefined) {
+    envelope.evaluation_policy = { ...evaluationPolicy, features: evaluationFeatures(evaluationPolicy) };
+  }
   if (warningHints !== undefined && Object.keys(warningHints).length > 0) envelope.warning_hints = warningHints;
   return envelope;
 }

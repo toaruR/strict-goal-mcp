@@ -75,7 +75,7 @@ function createSession(persistence) {
   });
 }
 
-function commit(persistence, sessionId, expectedRound) {
+function commit(persistence, sessionId, expectedRound, overrides = {}) {
   return artifactCommit({
     input: {
       session_id: sessionId,
@@ -83,6 +83,7 @@ function commit(persistence, sessionId, expectedRound) {
       expected_round: expectedRound,
       content: ARTIFACT_CONTENT,
       change_note: 'これは20文字以上ある変更理由の説明文です',
+      ...overrides,
     },
     persistence,
   });
@@ -163,10 +164,74 @@ test('score=8 の完全な binding は blocking issue を ledger に記録する
   assert.equal(record.metrics.timing_ms.wall, 'unknown');
 });
 
-test('score=9 でも open blocking issue があれば E_ISSUE_STATE_INVALID になる', () => {
+test('v2 は合格した基準の課題を解決し、残件を修正すると FINAL になる', () => {
   const persistence = durablePersistence();
   persistence.roundReductionStage = 'enforce-new-session';
   const { created, committed } = setupScoredSession(persistence);
+  const session_id = created.session_id;
+  const first = scoreSubmit({ persistence, input: {
+    session_id, submission_id: submissionId(), expected_round: 1,
+    artifact_digest: committed.artifact.digest,
+    evaluation_context: v2Context(persistence, created, committed),
+    scores: fullScores({ impl_works: { score: 8 }, docs_clear: { score: 8 } }),
+  } });
+  assert.equal(first.evaluation.issue_summary.unresolved_count, 2);
+
+  const implementationFix = '実装を修正し、異常入力時も条件どおりに応答する。';
+  const second = commit(persistence, session_id, 2, {
+    content: `${ARTIFACT_CONTENT}\n${implementationFix}`,
+    addresses: ['impl_works'],
+  });
+  const implementationEvidence = [{ kind: 'locator', locator: '§実装', excerpt: implementationFix }];
+  const iteration = scoreSubmit({ persistence, input: {
+    session_id, submission_id: submissionId(), expected_round: 2,
+    artifact_digest: second.artifact.digest,
+    evaluation_context: v2Context(persistence, created, second),
+    scores: fullScores({ impl_works: { evidence: implementationEvidence }, docs_clear: { score: 8 } }),
+  } });
+  assert.equal(iteration.state, 'DRAFTING');
+  assert.deepEqual(iteration.evaluation.issue_summary.must_fix, ['ISS-score-docs_clear']);
+
+  const documentationFix = '文書に正常入力と異常入力の例を追加し、それぞれの期待出力を明記した。';
+  const third = commit(persistence, session_id, 3, {
+    content: `${ARTIFACT_CONTENT}\n${implementationFix}\n${documentationFix}`,
+    addresses: ['docs_clear'],
+  });
+  const finalInput = {
+    session_id, submission_id: submissionId(), expected_round: 3,
+    artifact_digest: third.artifact.digest,
+    evaluation_context: v2Context(persistence, created, third),
+    scores: fullScores({
+      impl_works: { evidence: implementationEvidence },
+      docs_clear: { evidence: [{ kind: 'locator', locator: '§文書', excerpt: documentationFix }] },
+    }),
+  };
+  const final = scoreSubmit({ persistence, input: finalInput });
+  assert.equal(final.state, 'FINAL');
+  assert.equal(final.evaluation.issue_summary.unresolved_count, 0);
+  assert.deepEqual(scoreSubmit({ persistence, input: finalInput }), final);
+
+  const events = readIssueLedger(persistence.dir, session_id);
+  assert.deepEqual(events.map(({ issue_id, lifecycle, round }) => [issue_id, lifecycle, round]), [
+    ['ISS-score-impl_works', 'opened', 1],
+    ['ISS-score-docs_clear', 'opened', 1],
+    ['ISS-score-impl_works', 'resolved', 2],
+    ['ISS-score-docs_clear', 'reaffirmed', 2],
+    ['ISS-score-docs_clear', 'resolved', 3],
+  ]);
+  assert.equal(events[4].previous_hash, events[3].hash);
+  const record = JSON.parse(readFileSync(path.join(persistence.dir, 'sessions', session_id, 'rounds', '3.json'), 'utf8'));
+  assert.deepEqual(record.metrics.issue_events, [events[4]]);
+});
+
+test('別の未解決課題で完了を拒否する場合は合格した基準の解決を記録しない', () => {
+  const persistence = durablePersistence();
+  persistence.roundReductionStage = 'enforce-new-session';
+  const { created, committed } = setupScoredSession(persistence);
+  appendIssueEvent(persistence.dir, created.session_id, {
+    issue_id: 'ISS-score-impl_works', lifecycle: 'opened', severity: 'blocking', blocking: true,
+    criterion_ids: ['impl_works'], submission_id: submissionId(), round: 1,
+  });
   appendIssueEvent(persistence.dir, created.session_id, {
     issue_id: 'ISS-preexisting', lifecycle: 'opened', severity: 'blocking', blocking: true,
     criterion_ids: ['impl_works'], submission_id: submissionId(), round: 1,
@@ -178,7 +243,8 @@ test('score=9 でも open blocking issue があれば E_ISSUE_STATE_INVALID に�
       artifact_digest: committed.artifact.digest, evaluation_context: v2Context(persistence, created, committed), scores: fullScores(),
     },
     persistence,
-  }), { code: 'E_ISSUE_STATE_INVALID' });
+  }), { code: 'E_ISSUE_STATE_INVALID', detail: { open_blocking: 1, issue_ids: ['ISS-preexisting'] } });
+  assert.deepEqual(readIssueLedger(persistence.dir, created.session_id).map((event) => event.lifecycle), ['opened', 'opened']);
 });
 
 test('artifact_digest がサーバ保持値と不一致のとき E_DIGEST_MISMATCH になる', () => {

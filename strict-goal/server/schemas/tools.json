@@ -1021,7 +1021,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[a-z0-9_]{1,40}$"
+              "pattern": "^(?:[a-z0-9_]{1,40}|[a-z0-9][a-z0-9_-]{1,63})$"
             }
           },
           "source_path": {
@@ -1229,6 +1229,13 @@
                 }
               }
             }
+          },
+          "reuse_criterion_ids": {
+            "type": "array",
+            "maxItems": 40,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$" },
+            "description": "Opt-in reuse of previously passed criteria listed as candidates in next_action. Omit these IDs from scores, submit at least one fresh score, and supply a complete current evaluation_context."
           },
           "evaluation_context": {
             "type": "object",

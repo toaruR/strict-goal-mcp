@@ -25,14 +25,6 @@ export function readIssueLedger(dataDir, sessionId) {
   return text.split('\n').map((line) => JSON.parse(line));
 }
 
-function stateByIssue(events) {
-  const states = new Map();
-  for (const event of events) {
-    states.set(event.issue_id, event.lifecycle === 'resolved' ? 'resolved' : 'open');
-  }
-  return states;
-}
-
 function assertTransition(previousState, lifecycle, issueId) {
   const legal = (previousState === undefined && lifecycle === 'opened')
     || (previousState === 'open' && OPEN_EVENTS.has(lifecycle))
@@ -52,18 +44,19 @@ function hashEvent(event) {
 }
 
 export function appendIssueEvent(dataDir, sessionId, input) {
-  const events = readIssueLedger(dataDir, sessionId);
+  return appendIssueEvents(dataDir, sessionId, [input])[0];
+}
+
+function buildIssueEvent(states, prior, input) {
   const lifecycle = input?.lifecycle;
   const issueId = input?.issue_id;
   if (typeof issueId !== 'string' || issueId.length === 0 || !['opened', 'duplicated', 'reaffirmed', 'resolved', 'reopened'].includes(lifecycle)) {
     throw issueStateError('An issue event requires issue_id and a supported lifecycle');
   }
-  const states = stateByIssue(events);
   assertTransition(states.get(issueId), lifecycle, issueId);
 
-  const prior = events.at(-1);
   const event = {
-    sequence: events.length + 1,
+    sequence: (prior?.sequence ?? 0) + 1,
     issue_id: issueId,
     lifecycle,
     severity: input.severity ?? null,
@@ -75,11 +68,23 @@ export function appendIssueEvent(dataDir, sessionId, input) {
     previous_hash: prior?.hash ?? null,
   };
   event.hash = hashEvent(event);
+  states.set(issueId, lifecycle === 'resolved' ? 'resolved' : 'open');
+  return event;
+}
 
+export function appendIssueEvents(dataDir, sessionId, inputs) {
+  if (inputs.length === 0) return [];
+  const events = readIssueLedger(dataDir, sessionId);
+  const states = new Map(events.map((event) => [event.issue_id, event.lifecycle === 'resolved' ? 'resolved' : 'open']));
+  let prior = events.at(-1);
+  const appended = inputs.map((input) => {
+    prior = buildIssueEvent(states, prior, input);
+    return prior;
+  });
   const ledgerPath = issueLedgerPath(dataDir, sessionId);
   fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
-  fs.appendFileSync(ledgerPath, `${JSON.stringify(event)}\n`, 'utf8');
-  return event;
+  fs.appendFileSync(ledgerPath, appended.map((event) => `${JSON.stringify(event)}\n`).join(''), 'utf8');
+  return appended;
 }
 
 function latestIssueRecords(events) {
@@ -100,7 +105,10 @@ function latestIssueRecords(events) {
 }
 
 export function unresolvedIssueSummary(dataDir, sessionId, limit = 3) {
-  const events = readIssueLedger(dataDir, sessionId);
+  return summarizeUnresolvedIssues(readIssueLedger(dataDir, sessionId), limit);
+}
+
+export function summarizeUnresolvedIssues(events, limit = 3) {
   const unresolved = latestIssueRecords(events)
     .filter((issue) => issue.state === 'open' && issue.blocking)
     .sort((left, right) => {
