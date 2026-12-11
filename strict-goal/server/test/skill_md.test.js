@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsDir = path.resolve(__dirname, '..', '..', 'skills');
 const skillFile = path.resolve(skillsDir, 'strict-goal', 'SKILL.md');
+const repoRoot = path.resolve(__dirname, '..', '..', '..');
 
 test('SKILL.md に7見出しがすべて存在する（日英両対応）', () => {
   const content = readFileSync(skillFile, 'utf8');
@@ -71,6 +72,25 @@ test('スキルが1本だけであること（skills/ 配下のディレクト�
   const dirs = entries.filter((e) => e.isDirectory());
   assert.equal(dirs.length, 1);
   assert.equal(dirs[0].name, 'strict-goal');
+});
+
+test('パッケージと各クライアントのスキルが designtla を同じ設計専用エイリアスとして扱う', () => {
+  const clients = ['.agents', '.claude', '.codex'];
+  const files = [skillFile, ...clients.map((client) =>
+    path.join(repoRoot, client, 'skills', 'strict-goal', 'SKILL.md'))];
+  const aliasSection = /### TLA\+ Design Alias \(`designtla`\)\n([\s\S]*?)\n### /;
+  const canonical = readFileSync(skillFile, 'utf8').replace(/\r\n/g, '\n');
+  const expected = canonical.match(aliasSection)?.[1];
+  assert.match(expected, /`loop_mode: "design"`/);
+  assert.match(expected, /`design_verification: "tlc"`/);
+  assert.match(expected, /`tlc\.model_path` and `tlc\.config_path`/);
+  assert.match(expected, /`\.tla`.*`\.cfg`/);
+
+  for (const file of files) {
+    const content = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    assert.match(content, /`strict-goal designtla <instruction>`<br>`\/strict-goal designtla <instruction>` \| `design` only/, file);
+    assert.equal(content.match(aliasSection)?.[1], expected, file);
+  }
 });
 
 test('SKILL.md に資格情報および絶対パスが1件も無い', () => {

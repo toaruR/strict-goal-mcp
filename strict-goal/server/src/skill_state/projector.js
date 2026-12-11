@@ -47,6 +47,7 @@ export function projectSkillState({ dataDir, session }) {
   const immutableSpec = {
     task: session.task || '',
     loop_mode: session.loop_mode || 'implement',
+    ...(session.design_verification ? { design_verification: session.design_verification } : {}),
     criteria_summary: criteriaSummary,
     allowed_tools: allowedTools,
   };

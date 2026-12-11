@@ -15,6 +15,8 @@ import {
   artifactStoredPath,
 } from '../artifact/store.js';
 import { validateFilesetManifest, computeFilesetDiff } from '../artifact/fileset.js';
+import { bindTlcToMarkdown, saveTlcSubmission, verifyTlcSubmission } from '../artifact/tlc.js';
+import { runTlc as runServerTlc } from '../tlc/run.js';
 import { assertTestInventoryRequired, checkTestInventoryOnCommit } from '../implement/test_inventory.js';
 import { checkAssertMutation, honestLimitWarnings } from '../implement/assert_mutation.js';
 import { parsePlanContent } from '../artifact/plan_schema.js';
@@ -82,7 +84,7 @@ export function readSourcePath(dataDir, sourcePath) {
   return { content, resolved_path: abs, relative_path: rel.split(path.sep).join('/') };
 }
 
-export function artifactCommit({ input, persistence }) {
+export function artifactCommit({ input, persistence, runTlc = runServerTlc }) {
   validate(TOOL_SCHEMAS.artifact_commit.input, input);
 
   const hasInlineContent = input.content !== undefined;
@@ -181,6 +183,21 @@ export function artifactCommit({ input, persistence }) {
     let artifact;
     let currentArtifactState;
     const rubric = loadRubric(sDir, session.rubric_version);
+    let verifiedTlc;
+    if (session.design_verification === 'tlc') {
+      verifiedTlc = verifyTlcSubmission(dataDir, input.tlc, runTlc);
+      const latest = readSession(dataDir, input.session_id);
+      if (latest.state !== session.state || latest.round !== session.round || latest.rubric_version !== session.rubric_version
+          || latest.updated_at !== session.updated_at) {
+        fail('E_CONCURRENT', 'session changed during TLC verification');
+      }
+      content = bindTlcToMarkdown(content, verifiedTlc);
+      if (Buffer.byteLength(content, 'utf8') > ARTIFACT_MAX_BYTES) {
+        fail('E_VALIDATION', `content with TLC binding exceeds ${ARTIFACT_MAX_BYTES} bytes`, { path: '$.tlc' });
+      }
+    } else if (input.tlc !== undefined) {
+      fail('E_VALIDATION', 'tlc requires a session created with design_verification: tlc', { path: '$.tlc' });
+    }
 
     if (hasFiles) {
       const previousFiles = previousArtifact?.files ?? [];
@@ -259,6 +276,11 @@ export function artifactCommit({ input, persistence }) {
       currentArtifactState = { digest, bytes, committed_at: null };
     }
 
+    if (verifiedTlc) {
+      artifact.tlc = saveTlcSubmission(sDir, digest, verifiedTlc);
+      currentArtifactState.tlc = artifact.tlc;
+    }
+
     // Verifiers must inspect the immutable committed snapshot, not a source_path file
     // that the author may change while the session is in SCORING.
     artifact.stored_path = artifactStoredPath(sDir, digest, session.artifact_kind);
@@ -278,6 +300,7 @@ export function artifactCommit({ input, persistence }) {
       committed_at: committedAt,
       ...(hasFiles ? { files: input.files, test_inventory: input.test_inventory } : {}),
       ...(sourceInfo ? { source_path: sourceInfo.relative_path } : {}),
+      ...(artifact.tlc ? { tlc: artifact.tlc } : {}),
     });
 
     if (hasFiles && Array.isArray(input.files)) {

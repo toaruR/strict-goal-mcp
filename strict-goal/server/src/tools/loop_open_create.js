@@ -60,6 +60,9 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
   }
 
   const loopMode = input.loop_mode ?? 'design';
+  if (input.design_verification && loopMode !== 'design') {
+    fail('E_VALIDATION', 'design_verification requires design mode', { path: '$.design_verification' });
+  }
   const evaluationPolicy = pinSessionPolicy(persistence.roundReductionStage, persistence.roundReductionFeatures);
   if (loopMode === 'design' && input.upstream) {
     fail('E_UPSTREAM_NOT_ALLOWED', 'design mode must not specify upstream');
@@ -140,6 +143,7 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
       artifact_kind: artifactKind,
       loop_mode: loopMode,
       state: 'DRAFTING',
+      ...(input.design_verification ? { design_verification: input.design_verification } : {}),
       round: 1,
       rubric_version: 1,
       rubric_digest: savedRubric.rubric_digest,
@@ -174,8 +178,10 @@ export function loopOpenCreate({ input, pluginRoot, pluginRootSource, persistenc
       persistence: input.workspace_dir ? 'persistent' : persistence.mode,
       warnings,
       loopMode,
+      designVerification: session.design_verification,
       chainId,
       upstream: session.upstream,
+      scoringSession: session,
       evaluationPolicy,
     });
   });

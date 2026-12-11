@@ -99,6 +99,7 @@ export function rubricAmend({ input, persistence }) {
       diff,
       finalReachable: isFinalReachable(classification),
       relaxationCount: session.counters.relaxation_count,
+      scoringSession: session.design_verification ? session : undefined,
     });
   });
 }

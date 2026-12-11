@@ -21,9 +21,17 @@ Users can invoke either the full chain or a single targeted phase using English 
 |---|---|---|
 | `strict-goal design <instruction>`<br>`strict-goal 設計 <指示>` | `design` only | Creates specification document. Runs rubric iteration loop until server returns FINAL, then stops (does not advance to plan/implement). |
 | `strict-goal design --preset design.harness <instruction>`<br>`strict-goal 設計 --preset design.harness <指示>` | `design.harness` only | Creates specification document for harnesses/protocols. Runs rubric iteration loop until server returns FINAL, then stops. |
+| `strict-goal designtla <instruction>`<br>`/strict-goal designtla <instruction>` | `design` only | Saves a TLA+ specification (`.tla`) and TLC configuration (`.cfg`), and uses Markdown for rubric review. |
 | `strict-goal plan <design_doc_path> [instruction]`<br>`strict-goal 計画 <設計書パス> [指示]` | `plan` only | Reads the given design document, generates task DAG & acceptance criteria (JSON), and iterates until server returns FINAL, then stops (does not advance to implement). If no upstream design session exists, immediately creates and finalizes a minimal design session referencing the document to satisfy server chain integrity. |
 | `strict-goal implement <plan_doc_path> [instruction]`<br>`strict-goal 実装 <計画書パス> [指示]` | `implement` only | Reads the given plan. Before touching code, calls `loop_open` first (auto-resolving upstream plan from `.strict-goal/index.json`'s latest session where server returned FINAL) to enter DRAFTING, then implements code & tests, runs verification, and iterates until server returns FINAL. |
 | `strict-goal <goal>`<br>`/strict-goal <goal>` | `design` → `plan` → `implement` | Default: Executes the entire sequential pipeline until the final implement phase's server returns FINAL. |
+
+### TLA+ Design Alias (`designtla`)
+
+- Resolve `designtla` before the full-chain default. Create the session with `loop_mode: "design"` and `design_verification: "tlc"`. Apply the usual rubric selection and optional `--preset design.harness` override. Stop at the end of the design phase.
+- Include the formal-specification requirement in `task` so delegated workers and resumed sessions receive it. "Define the requested state transitions in TLA+. Save the `.tla` file as the authoritative state-transition specification and the `.cfg` file as its TLC configuration. Follow the `sg-designer` procedure for a TLC design session."
+- Require the server to confirm `design_verification: "tlc"` on open or resume. Each `artifact_commit` includes `tlc.model_path` and `tlc.config_path` alongside the Markdown. If server verification cannot run, report the blocker and retain the draft for retry.
+- On completion, report the Markdown path and digest, both TLA+ file paths, and the server's TLC result.
 
 ### LLM-Driven Rubric Scope Decision (LLMによる設計スコープの自律判定)
 

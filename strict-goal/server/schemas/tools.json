@@ -44,6 +44,11 @@
               "implement"
             ]
           },
+          "design_verification": {
+            "type": "string",
+            "enum": ["tlc"],
+            "description": "Create only, with loop_mode design. Requires successful server-side TLC verification for each artifact submission."
+          },
           "upstream": {
             "type": "object",
             "additionalProperties": false,
@@ -291,6 +296,7 @@
               "ephemeral"
             ]
           },
+          "design_verification": {"type": "string", "enum": ["tlc"]},
           "resumed": {
             "type": "boolean"
           },
@@ -480,6 +486,7 @@
               "implement"
             ]
           },
+          "design_verification": {"type": "string", "enum": ["tlc"]},
           "task": {
             "type": "string"
           },
@@ -570,6 +577,7 @@
               "committed_at": {
                 "type": "string"
               },
+              "tlc": {"type": "object"},
               "head": {
                 "type": "string"
               }
@@ -1029,6 +1037,16 @@
             "minLength": 1,
             "maxLength": 4096,
             "description": "Alternative to content: path (relative to the workspace root, or absolute inside it) of the artifact file. The server reads it, so the full text does not round-trip through the model. Exactly one of content / source_path / files."
+          },
+          "tlc": {
+            "type": "object",
+            "description": "Required for a TLC design session. The server snapshots and checks the given files alongside the Markdown.",
+            "additionalProperties": false,
+            "required": ["model_path", "config_path"],
+            "properties": {
+              "model_path": {"type": "string", "minLength": 1, "maxLength": 4096},
+              "config_path": {"type": "string", "minLength": 1, "maxLength": 4096}
+            }
           }
         }
       },
@@ -1098,6 +1116,7 @@
                   "null"
                 ]
               },
+              "tlc": {"type": "object"},
               "diff": {
                 "type": "object",
                 "additionalProperties": false,

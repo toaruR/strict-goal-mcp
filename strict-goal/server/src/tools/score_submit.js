@@ -1,4 +1,5 @@
 import { validate } from '../schema/validate.js';
+import { hasVerifiedTlcArtifact } from '../artifact/tlc.js';
 import { TOOL_SCHEMAS } from '../schema/tools_schema.js';
 import { withIdempotency } from '../idempotency/guard.js';
 import { checkStateTransition } from '../fsm/guard.js';
@@ -104,6 +105,11 @@ function prevalidateSubmission(input, session, sDir) {
     fail('E_COMMITTED_DIGEST_MISMATCH', 'stored committed artifact bytes do not match their digest', {
       expected: currentDigest,
       actual: computeContentDigest(artifactBody),
+    });
+  }
+  if (session.design_verification === 'tlc' && !hasVerifiedTlcArtifact(sDir, session.current_artifact, artifactBody)) {
+    fail('E_EVIDENCE_TARGET', 'the committed TLA+ and TLC configuration must match a server-verified snapshot', {
+      reason: 'tlc_verification_required',
     });
   }
   for (const score of input.scores) {
@@ -677,6 +683,7 @@ export function scoreSubmit({ input, persistence }) {
           })),
         },
         mustFix: isFinal ? undefined : mustFix,
+        scoringSession: session.design_verification ? session : undefined,
         stall: {
           rounds_without_improvement: roundsWithoutImprovement,
           stall_window: rubric.policy.stall_window,

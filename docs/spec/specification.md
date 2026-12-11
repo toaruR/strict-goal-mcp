@@ -326,6 +326,9 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
   - `/strict-goal <指示>`: 厳格モードで指定ゴールを実行（ホスト標準 `/goal` との競合を解消）。
   - `strict-goal <指示>`: CLI プレフィックスによる連鎖パイプライン起動。
   - `strict-goal [design|plan|implement] <target>`: フェーズ明示起動。
+  - `strict-goal designtla <target>` と `/strict-goal designtla <target>` は `loop_mode: "design"` と `design_verification: "tlc"` でセッションを作成し、設計フェーズで停止する。`.tla` を状態遷移仕様の正本、`.cfg` を TLC 設定としてプロジェクトの仕様配置先（既定 `spec/tla/`）に保存し、Markdown に要件とモデルの性質の対応を記録する。
+  - TLC 指定はセッション作成時に固定する。各 `artifact_commit` は Markdown に加え、ワークスペース内の `tlc.model_path` と `tlc.config_path` を受け取る。サーバー自身がそのバイト列を一時ディレクトリで TLC にかけ、反例・エラー・実行不能時は `E_VALIDATION` と検査結果を返して `DRAFTING` に留める。
+  - 検査成功時は両ファイルのスナップショットを保存し、SHA-256 と探索状態数を Markdown 成果物に含めて成果物ダイジェストに束縛する。採点と `accept_as_is` では現行の保存済みファイルが成功記録に一致することを確認する。通常の `design` / `design.harness` と同じルーブリックを使い、要件の網羅性や実装の受け入れ条件も審査する。
 - **自然言語トリガー**:
   - 「`strict-goalで` 〇〇を実装して」「`厳格モードで` 〇〇して」「`サボらずに` 〇〇して」などの人語指示を検知し自動起動。
 - **トークン消費量集計スキル**:

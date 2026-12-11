@@ -19,7 +19,8 @@ Your role is to orchestrate the design phase by driving the rubric iteration loo
 ## Procedure
 
 1. **Open Session (DRAFTING)**
-   - Before drafting, call `loop_open`:
+   - For `designtla`, set `design_verification: "tlc"` on create, or resume the supplied session. Verify that the server reports `design_verification: "tlc"` before drafting.
+   - Before drafting a new session, call `loop_open`:
      - `mode: "create"`
      - `loop_mode: "design"`
      - `rubric_preset`: Select `"design"` (8 criteria, general software) or `"design.harness"` (18 criteria, agent/harness infrastructure) based on prompt scope.
@@ -33,10 +34,14 @@ Your role is to orchestrate the design phase by driving the rubric iteration loo
    - If exit code is 0: Verify that `docs/design-<topic>.md` was created.
 
 
-   **Round 1 TLC check (before committing the draft).** Apply this when the design has state transitions with ordering, concurrency, retries, approval, or resource limits, regardless of which drafter created it.
+   **TLC design session (`designtla`).** Save the `.tla` as the authoritative state-transition specification and its `.cfg` in the project's specification location (default `spec/tla/`). Write both directly if the external drafter only produces Markdown. Define the relevant transitions and properties in a self-contained model with a normal execution path. Record the source paths and the requirements each property covers in the Markdown.
+   - Include `tlc: { model_path, config_path }` with every `artifact_commit`. The server checks those files and records the accepted snapshots and result in `artifact.tlc`. On a counterexample, correct the specification or model in DRAFTING and submit again with a fresh submission ID. If verification is unavailable, report the server diagnostic and keep the draft for retry.
+   - Give `sg-verifier` the committed Markdown and the server-verified TLA+ and TLC snapshots. Their `artifact.tlc.model.path` and `artifact.tlc.config.path` are relative to the session directory. Report the source paths and server TLC result when the phase ends.
+
+   **Round 1 TLC check (before committing the draft).** For other designs, apply this when the design has state transitions with ordering, concurrency, retries, approval, or resource limits, regardless of which drafter created it.
    - If `STRICT_GOAL_TLC_JAR` is configured, model the relevant transitions from the draft in small `.tla` / `.cfg` files under `.cache/strict-goal/tlc/<session_id>/`. Write the required invariants or progress properties from the task and include a normal path. Run `node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>`.
    - On `counterexample`, check the trace against the draft. If it exposes a design defect, fix the draft in the current DRAFTING round using the existing draft editor or `design-fix`. If it exposes a modeling mistake, correct the model. Keep the intended property and rerun TLC before `artifact_commit`. Stop local retries if the same trace persists without a fix.
-   - Pass a short summary of the checked properties and result to `sg-verifier`. If TLC is unavailable, the check errors, or a counterexample remains, report the specific status and proceed to independent scoring. Check artifacts stay in scratch space. Keep the committed design frozen during SCORING.
+   - Pass a short summary of the checked properties and result to `sg-verifier`. If TLC is unavailable, the check errors, or a counterexample remains, report the specific status and proceed to independent scoring. Round-1 scratch models stay in scratch space. Keep the committed design frozen during SCORING.
 
 3. **Commit Artifact**
    - Call `artifact_commit`:
@@ -58,7 +63,7 @@ Your role is to orchestrate the design phase by driving the rubric iteration loo
        - Extract `must_fix` and `weaknesses` from the canonical state.
        - If external CLI configured: run `node strict-goal/server/helper.js design-fix docs/design-<topic>.md -` with the multi-line must_fix piped via stdin (quoted heredoc `<<'EOF'`), so quotes/newlines/shell metacharacters stay intact.
        - If no external CLI (`NO_CONFIG`): use `Edit` tool to address each `must_fix` item directly in `docs/design-<topic>.md`.
-       - After modifying the document, return to Step 3 (`artifact_commit`) and Step 4 (`sg-verifier`).
+       - For a TLC design session, keep the model and Markdown consistent and resubmit both TLC paths. Return to Step 3 (`artifact_commit`) and Step 4 (`sg-verifier`).
 
 6. **Finalize and Report to Parent**
    - Terminate the loop once server returns `FINAL`.

@@ -85,7 +85,7 @@ export function scoreSubmitSkeleton(sessionId, round, artifactDigest, rubric, se
   };
 }
 
-export function artifactCommitSkeleton(sessionId, round, requiredAddress, budgetBytes) {
+export function artifactCommitSkeleton(sessionId, round, requiredAddress, budgetBytes, designVerification) {
   return {
     ...(budgetBytes ? { artifact_budget_bytes: budgetBytes, note: 'advisory size target, not a limit: never cut content a criterion requires to stay under it; trim only out-of-scope sections and duplication' } : {}),
     session_id: sessionId ?? '<session_id>',
@@ -98,6 +98,7 @@ export function artifactCommitSkeleton(sessionId, round, requiredAddress, budget
       content: '<full artifact text, only when it is not on disk>',
       files: '<implement/fileset only: files[] + manifest_command + manifest_output_sha256 + test_inventory>',
     },
+    ...(designVerification === 'tlc' ? { tlc: { model_path: '<workspace .tla path>', config_path: '<workspace .cfg path>' } } : {}),
   };
 }
 
@@ -115,7 +116,7 @@ function defaultNextAction(state, ctx = {}) {
     };
   }
   if (state === 'DRAFTING') {
-    return { tool: 'artifact_commit', input_skeleton: artifactCommitSkeleton(sessionId, round, requiredAddress, budgetBytes) };
+    return { tool: 'artifact_commit', input_skeleton: artifactCommitSkeleton(sessionId, round, requiredAddress, budgetBytes, scoringSession?.design_verification) };
   }
   if (state === 'STALLED') {
     return { tool: 'escalate', input_skeleton: {
@@ -139,6 +140,7 @@ export function buildEnvelope({
   warnings = [],
   nextAction,
   loopMode,
+  designVerification,
   chainId,
   upstream,
   error,
@@ -189,6 +191,7 @@ export function buildEnvelope({
     warnings,
   };
   if (loopMode !== undefined) envelope.loop_mode = loopMode;
+  if (designVerification !== undefined) envelope.design_verification = designVerification;
   if (chainId !== undefined) envelope.chain_id = chainId;
   if (upstream !== undefined) envelope.upstream = upstream;
   if (error !== undefined) envelope.error = error;

@@ -160,7 +160,7 @@ to `<workspace_dir>/.strict-goal/` regardless of where the server process was la
 and all subsequent calls for that `session_id`/`chain_id` (`artifact_commit`,
 `score_submit`, etc.) are automatically routed to the same directory.
 
-### 2. Optional TLC setup for design
+### 2. TLC setup for design
 
 For designs with state transitions that involve concurrency, retries, approvals, or limits, `sg-designer` runs the TLA+ model checker TLC before the first draft is committed for scoring. It fixes design defects revealed by counterexamples and reruns the check in the same drafting round.
 
@@ -211,6 +211,8 @@ or CLI prefix:
 ```bash
 strict-goal Add rate limiting to authentication API with complete unit test coverage
 ```
+
+Use `strict-goal designtla <target>` (or `/strict-goal designtla <target>`) to run only the design phase and save a TLA+ specification and TLC configuration. The server checks the exact `.tla` and `.cfg` submitted with each revision. Successful server-side TLC verification and a passing design review are both required for `FINAL`. The MCP server process needs Java and `STRICT_GOAL_TLC_JAR`. See [TLC setup](#2-tlc-setup-for-design).
 
 ### 2. Natural Language Instructions
 Prompts containing keywords trigger the strict verification skill:

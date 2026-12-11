@@ -4,6 +4,7 @@ import { withIdempotency } from '../idempotency/guard.js';
 import { checkStateTransition } from '../fsm/guard.js';
 import { readSession, sessionDir, sessionExists } from '../store/session_store.js';
 import { persistSession } from '../store/persist.js';
+import { hasVerifiedTlcArtifact } from '../artifact/tlc.js';
 import { createApproval, consumeApproval, pendingApproval, recordSystemEvent } from '../escalation/approval.js';
 import { createChatEscalation, resolveChatEscalation, pendingChatApproval, pendingChatNextAction } from '../escalation/chat.js';
 import { checkSupersede } from '../chain/supersede.js';
@@ -83,6 +84,10 @@ function applyResolution(session, resolution, escalationId, dataDir) {
       }
     }
   } else if (resolution === 'accept_as_is') {
+    if (session.design_verification === 'tlc'
+        && !hasVerifiedTlcArtifact(sessionDir(dataDir, session.session_id), session.current_artifact)) {
+      fail('E_RESOLUTION_NOT_APPLICABLE', 'accept_as_is requires a server-verified TLC artifact');
+    }
     session.state = 'FINAL_WITH_RELAXATION';
     session.audit_flags = [
       ...(session.audit_flags ?? []),
@@ -249,6 +254,7 @@ export function escalate({ input, persistence, meta }) {
       escalation: escalationInfo,
       reopened: session.reopened,
       chain: chainInfo,
+      scoringSession: session.design_verification ? session : undefined,
     });
   });
 }

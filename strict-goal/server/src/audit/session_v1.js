@@ -50,6 +50,7 @@ function buildArtifactSection(sDir, artifactKind, round, recordDigest, { include
     committed_at: commit?.committed_at ?? null,
   };
   if (includeDiffs && commit?.diff) artifact.diff = commit.diff;
+  if (commit?.tlc) artifact.tlc = commit.tlc;
   if (includeArtifacts) {
     artifact.content = readArtifactContent(sDir, digest, artifactKind);
   } else {

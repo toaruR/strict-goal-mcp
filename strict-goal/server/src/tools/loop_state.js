@@ -144,6 +144,7 @@ export function loopState({ input, persistence }) {
     warnings,
     nextAction: pendingChatNextAction(sDir, session),
     loopMode: session.loop_mode,
+    designVerification: session.design_verification,
     chainId: session.chain_id,
     task: session.task,
     scoringSession: session,

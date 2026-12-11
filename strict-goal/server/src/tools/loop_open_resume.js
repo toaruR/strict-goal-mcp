@@ -75,6 +75,9 @@ export function loopOpenResume({ input, persistence }) {
   if (input.rubric) {
     fail('E_RUBRIC_ON_RESUME', 'rubric must not be specified on mode:"resume"; use rubric_amend to change it');
   }
+  if (input.design_verification !== undefined) {
+    fail('E_VALIDATION', 'design_verification can only be set when creating a session', { path: '$.design_verification' });
+  }
 
   const ephemeralResult = enforceEphemeralPolicy(persistence.mode, input.allow_ephemeral);
 
@@ -112,6 +115,7 @@ export function loopOpenResume({ input, persistence }) {
       warnings,
       nextAction: pendingChatNextAction(sDir, session),
       loopMode: session.loop_mode,
+      designVerification: session.design_verification,
       chainId: session.chain_id,
       upstream: session.upstream,
       resumed: true,
