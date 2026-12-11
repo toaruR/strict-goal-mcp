@@ -31,6 +31,7 @@ Users can invoke either the full chain or a single targeted phase using English 
 - Resolve `designtla` before the full-chain default. Create the session with `loop_mode: "design"` and `design_verification: "tlc"`. Apply the usual rubric selection and optional `--preset design.harness` override. Stop at the end of the design phase.
 - Include the formal-specification requirement in `task` so delegated workers and resumed sessions receive it. "Define the requested state transitions in TLA+. Save the `.tla` file as the authoritative state-transition specification and the `.cfg` file as its TLC configuration. Follow the `sg-designer` procedure for a TLC design session."
 - Require the server to confirm `design_verification: "tlc"` on open or resume. Each `artifact_commit` includes `tlc.model_path` and `tlc.config_path` alongside the Markdown. If server verification cannot run, report the blocker and retain the draft for retry.
+- Use `helper.js design-tlc-markdown <model.tla> <model.cfg>` to generate the Markdown transition block. Include it verbatim before submission and regenerate it after model or configuration changes. Use this block as the transition table and distinguish steps that change state from stuttering in the prose.
 - On completion, report the Markdown path and digest, both TLA+ file paths, and the server's TLC result.
 
 ### LLM-Driven Rubric Scope Decision (LLMによる設計スコープの自律判定)

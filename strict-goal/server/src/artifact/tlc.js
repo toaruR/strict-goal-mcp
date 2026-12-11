@@ -52,19 +52,23 @@ export function verifyTlcSubmission(dataDir, submission, runTlc) {
   const root = fs.realpathSync(workspaceRoot);
   const model = { ...workspaceFile(root, path.resolve(workspaceRoot, submission.model_path), '$.tlc.model_path'), name: modelName };
   const config = { ...workspaceFile(root, path.resolve(workspaceRoot, submission.config_path), '$.tlc.config_path'), name: CONFIG_NAME };
-  const result = runTlc({ modelName, model: model.contents, config: config.contents });
+  const result = runTlc({ modelName, model: model.contents, config: config.contents, reportTransitions: true });
   if (result.status !== 'passed' || !Number.isSafeInteger(result.distinct_states) || result.distinct_states <= 0) {
     submissionError('Server-side TLC verification did not pass', '$.tlc', { reason: `tlc_${result.status}`, ...result });
   }
-  return { model, config, distinct_states: result.distinct_states };
+  if (!result.transitions?.markdown) {
+    submissionError('Server-side TLC did not produce a Markdown transition report', '$.tlc', { reason: 'tlc_transition_report_required' });
+  }
+  return { model, config, distinct_states: result.distinct_states, transitions: result.transitions };
 }
 
-function binding({ model, config, distinct_states: distinctStates }) {
-  return `<!-- strict-goal-tlc ${model.name} sha256:${model.sha256} ${config.name} sha256:${config.sha256} passed distinct_states=${distinctStates} -->\n`;
+function binding({ model, config, distinct_states: distinctStates, markdown_checked: markdownChecked }) {
+  const markdownStatus = markdownChecked ? ' markdown_checked=true' : '';
+  return `<!-- strict-goal-tlc ${model.name} sha256:${model.sha256} ${config.name} sha256:${config.sha256} passed distinct_states=${distinctStates}${markdownStatus} -->\n`;
 }
 
 export function bindTlcToMarkdown(markdown, verified) {
-  return `${markdown}\n\n${binding(verified)}`;
+  return `${markdown}\n\n${binding({ ...verified, markdown_checked: true })}`;
 }
 
 function snapshotPath(digest, name) {
@@ -72,7 +76,7 @@ function snapshotPath(digest, name) {
 }
 
 export function saveTlcSubmission(sDir, digest, verified) {
-  const saved = { status: 'passed', distinct_states: verified.distinct_states };
+  const saved = { status: 'passed', distinct_states: verified.distinct_states, markdown_checked: true };
   for (const key of ['model', 'config']) {
     const { name, source_path, sha256, contents } = verified[key];
     const storedPath = snapshotPath(digest, name);

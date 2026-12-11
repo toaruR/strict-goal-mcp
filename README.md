@@ -195,6 +195,8 @@ Save the `export` line in `~/.profile` for login shells and `~/.bashrc` for inte
 
 From the repository root, check a self-contained model and its config with `node strict-goal/server/helper.js design-tlc path/to/Model.tla path/to/Model.cfg`. If Java is outside `PATH`, set `STRICT_GOAL_TLC_JAVA` to its executable path in the same environment.
 
+For `designtla`, use `node strict-goal/server/helper.js design-tlc-markdown path/to/Model.tla path/to/Model.cfg` to generate the required Markdown transition block. The server rejects edited or missing blocks and checks for claims that every step changes state when the model allows stuttering.
+
 ---
 
 ## Human-Friendly Interfaces (`/strict-goal` & Natural Language)

@@ -328,7 +328,9 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
   - `strict-goal [design|plan|implement] <target>`: フェーズ明示起動。
   - `strict-goal designtla <target>` と `/strict-goal designtla <target>` は `loop_mode: "design"` と `design_verification: "tlc"` でセッションを作成し、設計フェーズで停止する。`.tla` を状態遷移仕様の正本、`.cfg` を TLC 設定としてプロジェクトの仕様配置先（既定 `spec/tla/`）に保存し、Markdown に要件とモデルの性質の対応を記録する。
   - TLC 指定はセッション作成時に固定する。各 `artifact_commit` は Markdown に加え、ワークスペース内の `tlc.model_path` と `tlc.config_path` を受け取る。サーバー自身がそのバイト列を一時ディレクトリで TLC にかけ、反例・エラー・実行不能時は `E_VALIDATION` と検査結果を返して `DRAFTING` に留める。
+  - `design-tlc-markdown` で生成したブロックを Markdown に1個含める。サーバーは TLC の状態グラフから同じブロックを再生成して照合する。表には列挙された明示遷移から最大20行を掲載し、状態不変ステップについて注記する。ブロックの欠落・改変、認識できる重複遷移表、状態不変を許すモデルに対する「全ステップで反転」などの断定は `E_VALIDATION` として拒否する。自由記述の要件適合性は引き続き設計審査で確認する。
   - 検査成功時は両ファイルのスナップショットを保存し、SHA-256 と探索状態数を Markdown 成果物に含めて成果物ダイジェストに束縛する。採点と `accept_as_is` では現行の保存済みファイルが成功記録に一致することを確認する。通常の `design` / `design.harness` と同じルーブリックを使い、要件の網羅性や実装の受け入れ条件も審査する。
+  - Markdown の照合は新規提出から適用し、成功記録に `markdown_checked: true` を残す。従来の受理済みスナップショットは従来の記録を検証する。
 - **自然言語トリガー**:
   - 「`strict-goalで` 〇〇を実装して」「`厳格モードで` 〇〇して」「`サボらずに` 〇〇して」などの人語指示を検知し自動起動。
 - **トークン消費量集計スキル**:
@@ -375,6 +377,7 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
 - `node strict-goal/server/helper.js digest <file>`: ファイルの SHA-256 ダイジェストを出力。
 - `node strict-goal/server/helper.js design-check "<check-command...>"`: 契約テストや型検査コマンドを実行し、`design_check_evidence`（kind: command, exit_code, output_sha256, output_excerpt, target_digest）を出力して終了コードを伝播。
 - `node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>` は `STRICT_GOAL_TLC_JAR` で指定した TLC を使い、単一モデルと設定のコピーを一時ディレクトリで検査する。Java は `PATH` か `STRICT_GOAL_TLC_JAVA` で指定する。結果は `passed`、`counterexample`、`error`、`unavailable` のいずれかで、実行上限は60秒。検査を完了できなかった場合は理由を採点担当に伝える。
+- `node strict-goal/server/helper.js design-tlc-markdown <model.tla> <model.cfg>` は TLC 検査成功時に遷移ブロックを出力する。状態グラフの読み取り上限は16 MiBで、読み取れない場合は検査エラーとする。
 - `node strict-goal/server/helper.js subagent <agent_type> "<prompt>"`: 各エージェントCLI（agy, claude, codex）を直接起動・実行。
   - `invoke_subagent` ツールも同じ CLI 名（拡張子なし）を使う。Windows では `.cmd` を解決するためシェル経由で起動する。
 - `node strict-goal/server/helper.js design-draft <path> "<prompt>" | -`: 設定済みの外部 CLI で設計書を新規作成する。

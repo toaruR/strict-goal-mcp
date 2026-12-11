@@ -16,6 +16,7 @@ import {
 } from '../artifact/store.js';
 import { validateFilesetManifest, computeFilesetDiff } from '../artifact/fileset.js';
 import { bindTlcToMarkdown, saveTlcSubmission, verifyTlcSubmission } from '../artifact/tlc.js';
+import { verifyTlcMarkdown } from '../artifact/tlc_markdown.js';
 import { runTlc as runServerTlc } from '../tlc/run.js';
 import { assertTestInventoryRequired, checkTestInventoryOnCommit } from '../implement/test_inventory.js';
 import { checkAssertMutation, honestLimitWarnings } from '../implement/assert_mutation.js';
@@ -186,6 +187,7 @@ export function artifactCommit({ input, persistence, runTlc = runServerTlc }) {
     let verifiedTlc;
     if (session.design_verification === 'tlc') {
       verifiedTlc = verifyTlcSubmission(dataDir, input.tlc, runTlc);
+      verifyTlcMarkdown(content, verifiedTlc.transitions, hasSourcePath ? '$.source_path' : '$.content');
       const latest = readSession(dataDir, input.session_id);
       if (latest.state !== session.state || latest.round !== session.round || latest.rubric_version !== session.rubric_version
           || latest.updated_at !== session.updated_at) {

@@ -213,6 +213,7 @@ Usage:
     Runs check command and returns design_check_evidence JSON, propagating exit code.
 
   node strict-goal/server/helper.js design-tlc <model.tla> <model.cfg>
+  node strict-goal/server/helper.js design-tlc-markdown <model.tla> <model.cfg>
     Runs TLC with STRICT_GOAL_TLC_JAR and java (or STRICT_GOAL_TLC_JAVA).
     Returns a compact pre-scoring result. Exit 2 if TLC is unavailable.
 
@@ -448,18 +449,19 @@ Usage:
     };
     console.log(JSON.stringify(evidence, null, 2));
     process.exit(res.exitCode);
-  } else if (command === 'design-tlc') {
+  } else if (command === 'design-tlc' || command === 'design-tlc-markdown') {
     const [model, config, extra] = args.slice(1);
     if (!model?.endsWith('.tla') || !config?.endsWith('.cfg') || extra !== undefined) {
-      console.error('Usage: helper.js design-tlc <model.tla> <model.cfg>');
+      console.error(`Usage: helper.js ${command} <model.tla> <model.cfg>`);
       process.exit(1);
     }
     const result = runTlc({
       modelName: path.basename(model),
       model: existsSync(model) ? readFileSync(model) : null,
       config: existsSync(config) ? readFileSync(config) : null,
+      reportTransitions: command === 'design-tlc-markdown',
     });
-    console.log(JSON.stringify(result));
+    console.log(result.transitions?.markdown ?? JSON.stringify(result));
     process.exitCode = result.status === 'passed' ? 0 : result.status === 'unavailable' ? 2 : 1;
   } else if (command === 'design-draft' || command === 'design-fix') {
     const isDraft = command === 'design-draft';

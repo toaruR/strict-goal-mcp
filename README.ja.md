@@ -194,6 +194,8 @@ java -jar "$STRICT_GOAL_TLC_JAR" -help
 
 リポジトリのルートで `node strict-goal/server/helper.js design-tlc path/to/Model.tla path/to/Model.cfg` を実行すると、単一のTLA+モデルと対応する設定を検査できます。Javaが `PATH` にない場合は、同じ環境の `STRICT_GOAL_TLC_JAVA` に実行ファイルのパスを指定してください。
 
+`designtla` の Markdown には `node strict-goal/server/helper.js design-tlc-markdown path/to/Model.tla path/to/Model.cfg` の出力を遷移表として入れます。サーバーは表の欠落・改変と、状態不変のステップを許すモデルに対する「全ステップで反転」などの断定を検出し、提出を拒否します。
+
 ---
 
 ## 人間フレンドリーな指示インターフェース (`/strict-goal` / 人語指示)
