@@ -52,3 +52,4 @@ strict-goal.config.json
 .bm25_sessions.json
 .cache/
 docs/guides/knowledge-kit-usage.md
+.verification-promote/verification-promotion.md
