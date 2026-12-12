@@ -2926,7 +2926,7 @@ design プリセットは `interface_completeness` / `packaging_conformance` / `
 | `fileset` の上限 | ファイル 5000 件 / パス 1024 バイト / マニフェスト全体 2 MB |
 | `plan` の上限 | タスク 200 件。全タスクに `design_refs` 1件以上・`acceptance` 1件以上・`verify` 1件以上 |
 | 冪等キー `submission_id` の適用範囲 | `loop_open` / `artifact_commit` / `score_submit` / `rubric_amend` / `escalate`（**状態を変える全ツール**） |
-| rubric プリセット | `${PLUGIN_ROOT}/presets/{design,plan,implement}.json`。`verification:"auto"` 比率は 20% / 50% / 78% |
+| rubric プリセット | `${PLUGIN_ROOT}/presets/{design,plan,implement}.json`。`verification:"auto"` 比率は 20% / 50% / 80% |
 | 監査 JSON の版 | セッション単位 `audit_version:1` / チェーン単位 `audit_version:2` |
 
 ---
@@ -3480,7 +3480,7 @@ FROZEN ──escalate{action:"abort"}──▶ ABORTED（下流を捨てる判�
 
 `${PLUGIN_ROOT}/presets/{design,plan,implement}.json` に置き、`loop_open.rubric_preset` で選ぶ。プリセットは `PLUGIN_ROOT` 配下の**読み取り専用**であり、セッション作成時に `PLUGIN_DATA` 側へコピーされて固定される（プラグイン更新でプリセットが変わっても、進行中のセッションの rubric は動かない）。
 
-**自動検証比率**: design 3/15 = 20%、plan 4/8 = 50%、implement 7/9 = 78%。実装に近づくほど「機械が判定できる基準」の割合が上がる、という設計方針を数で表している。
+**自動検証比率**: design 3/15 = 20%、plan 4/8 = 50%、implement 8/10 = 80%。実装に近づくほど「機械が判定できる基準」の割合が上がる、という設計方針を数で表している。
 
 #### 19.7.1 `presets/design.json`（全文・15基準）
 

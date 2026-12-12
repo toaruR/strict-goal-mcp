@@ -351,6 +351,7 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
     - 設計フェーズの完了で止まり、`plan` / `implement` へ自動で進まない。
   - `sg-implementer`: 実装フェーズ監督。`plan` のタスクDAGを解析し、`sg-worker` への順次委譲とテスト検証・周回提出を統括。
   - `sg-worker`: 単一タスク / must_fix 修正担当。strict-goal ツールを持たず、コード編集と単体テスト通過のみを行う極小コンテキスト作業者。
+    - 入力空間全体で成り立つべき性質を持つ純粋なロジック（数式・閾値・順序・往復変換・状態遷移）には、例示テストに加えて property-based test を書く。シードと試行回数はテストコードに固定し、出力と根拠ハッシュを再現可能にする。性質ごとにテスト名を分け、縮小された反例は例示の回帰テストとして残す。
   - `sg-coder`: 単体自律実装。中規模タスクを単一サブエージェントで自律周回完遂。
   - `sg-scout`: コードベース探索・事実収集。ステートレスに事実のみを報告し親のコンテキストを節約。
   - `sg-verifier`: テスト実行・客観検証・採点提出担当。エビデンス収集と `score_submit` を専任実行。
@@ -454,17 +455,18 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
 7. `risk_and_order` (weight: 2, manual): 検証困難・前提が不確実なタスクが依存の許す範囲で最前に置かれ、後戻りコストが最小化されている。
 8. `rollback_and_partial` (weight: 1, manual): 各タスク完了時点でビルド可能・テスト green が保たれるか、そうでないタスクが明示され、中断時の安全状態が定義されている。
 
-#### 3. 実装・検証フェーズプリセット (`implement`・全9基準)
+#### 3. 実装・検証フェーズプリセット (`implement`・全10基準)
 上流計画のタスク DAG に基づきコードおよびテスト群を実装し、実コマンドの実行ログ・ハッシュ等による客観的証拠付けを行う。
 1. `tests_green` (weight: 3, auto): 全テストが通過（`failed = 0`、終了コード 0、かつ前周から `skipped` が増えていない）。
 2. `plan_task_completion` (weight: 3, auto): 上流計画の全タスクが `done` であり、それを裏付ける upstream 根拠および command 根拠が揃っている。
 3. `acceptance_satisfied` (weight: 3, auto): 全受け入れ条件に対し、計画の verify コマンド、終了コード、出力ハッシュ、`target_digest` が記録されている。
 4. `test_coverage_of_tasks` (weight: 3, auto): 全タスクの変更に対し、`role: "test"` のファイルに対応するテスト ID が `test_inventory` に存在する。
-5. `no_test_weakening` (weight: 3, auto): テストの削除・skip 化・アサーション弱体化がなく、変更されたテストファイルには全て diffs が添付されている (`E_TEST_REGRESSION` / `E_TEST_MUTATED_WITHOUT_DIFF` が出ない)。
-6. `no_unplanned_change` (weight: 2, auto): 変更ファイル集合が計画の `changes` に含まれている（計画外変更は `change_note` で個別正当化）。
-7. `build_and_lint` (weight: 2, auto): ビルド・lint・型検査コマンドが終了コード 0 で通り、出力ハッシュと `target_digest` が記録されている。
-8. `code_quality` (weight: 2, manual): 既存コードの流儀に従い、`TODO` / `FIXME` / 例外の握り潰し等の場当たり的コードが残っていない。
-9. `docs_updated` (weight: 1, manual): 公開インタフェース等の挙動変更がドキュメントに漏れなく反映されている。
+5. `property_based_tests` (weight: 2, auto): 数式・閾値・順序・往復変換・状態遷移など入力空間全体で成り立つべき性質を持つ純粋なロジックに、シードと試行回数を固定した性質ごとの property-based test があり、再実行で出力ハッシュが一致する。縮小された反例は例示の回帰テストとして残す。該当ロジックが無い場合は `change_note` に明記し、終了コード 0 のコマンド根拠で該当なしを示せば満たしたとみなす。
+6. `no_test_weakening` (weight: 3, auto): テストの削除・skip 化・アサーション弱体化がなく、変更されたテストファイルには全て diffs が添付されている (`E_TEST_REGRESSION` / `E_TEST_MUTATED_WITHOUT_DIFF` が出ない)。
+7. `no_unplanned_change` (weight: 2, auto): 変更ファイル集合が計画の `changes` に含まれている（計画外変更は `change_note` で個別正当化）。
+8. `build_and_lint` (weight: 2, auto): ビルド・lint・型検査コマンドが終了コード 0 で通り、出力ハッシュと `target_digest` が記録されている。
+9. `code_quality` (weight: 2, manual): 既存コードの流儀に従い、`TODO` / `FIXME` / 例外の握り潰し等の場当たり的コードが残っていない。
+10. `docs_updated` (weight: 1, manual): 公開インタフェース等の挙動変更がドキュメントに漏れなく反映されている。
 
 ### 5.6 バージョン管理と確認方法
 - **単一情報源 (Single Source of Truth)**:

@@ -31,13 +31,13 @@ test('presets/implement.json の policy が max_rounds 16 / stall_window 4 / sta
   assert.equal(preset.policy.stall_epsilon, 0.2);
 });
 
-test('verification:auto の比率が design (5/8) / plan 50% / implement 78% であること', () => {
+test('verification:auto の比率が design (5/8) / plan 50% / implement 80% であること', () => {
   const design = loadPreset(pluginRoot, 'design');
   const plan = loadPreset(pluginRoot, 'plan');
   const implement = loadPreset(pluginRoot, 'implement');
   assert.equal(autoRatio(design), 5 / 8);
   assert.equal(autoRatio(plan), 4 / 8);
-  assert.equal(autoRatio(implement), 7 / 9);
+  assert.equal(autoRatio(implement), 8 / 10);
 });
 
 test('PLUGIN_ROOT が未解決(null)のとき preset 読み込みが無効化され null を返す', () => {

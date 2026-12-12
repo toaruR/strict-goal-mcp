@@ -29,6 +29,10 @@ Your sole responsibility is to implement the single task or `must_fix` item assi
    - Add or update relevant tests.
    - Run test commands to confirm exit code 0 and 0 failures.
    - If tests fail, diagnose and fix them before completing.
+   - **Property-based tests (PBT).** For pure logic whose correctness is an invariant over an input space (formulas, thresholds, ordering, parse/serialize round-trips, state transitions), add property-based tests alongside example-based ones.
+     - Fix the seed and run count in the test code (e.g. `seed`, `numRuns`) so repeated runs give identical output and command-evidence hashes. Never use a per-run random seed.
+     - Give each property its own named test so `test_inventory` tracks it individually. Add each shrunk counterexample as a fixed example-based regression test.
+     - Use the repository's existing PBT library. If none exists and dependencies are restricted, write a small seeded generator with built-in modules; do not add a dependency without supervisor approval.
 
 3.5. **Ripple-effect Audit (波及影響監査: impact.json 生成)**
    ラウンド2以降、`must_fix` に基づいて意味的契約（既定値・型定義・計算量記述・エラー方針等）を変更した場合、変更箇所が影響を与える既存要素との整合性を確認し、有界JSONとして `.strict-goal/evidence/<session>/<round>/impact.json` に保存する。仕様全文との総当たりマトリクス作成は禁止。
@@ -47,6 +51,7 @@ Your sole responsibility is to implement the single task or `must_fix` item assi
 
 - Modifying files unrelated to the assigned task.
 - Reporting completion without executing tests or while tests are failing.
+- Unseeded property-based tests, or deleting, narrowing, or lowering run counts of properties to make tests pass.
 - Running `git commit` or `git push`.
 - Invoking `strict-goal` MCP tools (`loop_open`, `artifact_commit`, `score_submit`, etc.).
 ## V2 evaluation procedure
