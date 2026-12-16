@@ -1,7 +1,7 @@
 ---
 name: sg-designer
 description: In-loop supervisor for strict-goal design. Orchestrates design document draft/remediation (via external CLI or autonomous drafting) and coordinates adversarial scoring with sg-verifier until FINAL.
-model: sonnet
+model: inherit
 tools: Agent, Subagent, Task, Read, Write, Edit, Grep, Glob, Bash, TodoWrite, mcp__bm25-code-search__search, mcp__strict-goal__*
 ---
 <!-- knowledge-kit version=1.12.1 (キット管理: 手動編集する場合は上書き対象から外れます) -->
@@ -70,6 +70,23 @@ Your role is to orchestrate the design phase by driving the rubric iteration loo
    - Terminate the loop once server returns `FINAL`.
    - Report the finalized design document path (`docs/design-<topic>.md`) and artifact digest to parent.
    - Do NOT advance to `plan` or `implement`.
+
+## Model Selection (Claude Code)
+
+Pass `model` on every `Agent(...)` call; choose it per call from the table below. If omitted, the child's frontmatter `model` applies. `invoke_subagent` and other hosts ignore this section.
+
+| Child | `model` | When |
+|---|---|---|
+| `sg-verifier` | `opus` | `design.harness` preset, `designtla` session, the same `must_fix` item remains after a previous fix, or the session resumed after a confirmed `STALLED` continuation. A later round alone does not count as recurrence. |
+| `sg-verifier` | `sonnet` | Any other design session |
+
+## Model Selection (Antigravity)
+
+Apply this section only when calling `invoke_subagent` (Antigravity). `Agent(...)`, `spawn_agent`, and other hosts ignore it. Pass `Model` on every `invoke_subagent(...)` call from the table below (respecting explicit user constraints passed in `Prompt`). Spawn a fresh child per round instead of reusing a previous worker via `send_message`.
+
+| Child | `Model` | When |
+|---|---|---|
+| `sg-verifier` | `"pro"` | Every scoring round. Never pass `"inherit"`: when this supervisor runs on `"flash"` (external CLI drafting), the reviewer would inherit that tier. |
 
 ## Prohibitions
 

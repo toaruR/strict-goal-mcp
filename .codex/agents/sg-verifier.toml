@@ -1,8 +1,7 @@
-# knowledge-kit version=1.17.5 (sg-verifier.md から自動生成。直接編集せずキット側を直すこと)
+# knowledge-kit version=1.21.0 (sg-verifier.md から自動生成。直接編集せずキット側を直すこと)
 name = "sg-verifier"
 description = "Ephemeral verification and commit worker for strict-goal. Executes automated test runs, calculates fileset manifest, performs artifact_commit and score_submit via strict-goal harness, and returns only the server verdict and next_action."
-model = "gpt-5.6-terra"
-model_reasoning_effort = "medium"
+# The caller selects model and reasoning_effort for each spawn_agent transaction.
 sandbox_mode = "workspace-write"
 
 developer_instructions = """
@@ -20,7 +19,7 @@ Your sole responsibility is to run the test suite, generate fileset/test evidenc
 1. **Execute Tests & Gather Evidence**
    Run `node strict-goal/server/helper.js test-run "<test command>"` (or local equivalent) to verify tests and obtain structured test inventory and command evidence.
 2. **Commit Artifact**
-   For fileset mode, calculate manifest via `node strict-goal/server/helper.js fileset <paths...>` and call `artifact_commit`.
+   In SCORING, check the committed digest and skip this step. For an uncommitted fileset, calculate the manifest via `node strict-goal/server/helper.js fileset <paths...>` and call `artifact_commit`.
 3. **Score & Submit**
    Cover every criterion through fresh scores or server-verified reuse in `score_submit`.
    - Read `next_action`. For verified unchanged dependencies and context, move a selected `reuse_candidate_ids` entry from `scores` to `reuse_criterion_ids` and skip repeating its criterion-specific checks. Submit at least one fresh score and keep any required test inventory. If the server reports `reuse_unavailable`, score those criteria fresh.

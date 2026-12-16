@@ -2,7 +2,7 @@
 name: spec-doc
 description: ルートリポジトリの前回確認コミット以降の差分から仕様を docs/spec/specification.md に追記・更新する
 ---
-<!-- knowledge-kit version=1.17.5 (自動調整済み: 移植先固有の書き換えあり) -->
+<!-- knowledge-kit version=1.21.0 (自動調整済み: 移植先固有の書き換えあり) -->
 
 ルートリポジトリ(このプロジェクト自身)の変更点を読み取り、プロジェクトの仕様を `docs/spec/specification.md` にドキュメント化してください。前回このスキルで確認したコミットを記録しておき、次回はそれ以降の差分だけを対象にします。
 

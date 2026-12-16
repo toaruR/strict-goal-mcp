@@ -48,8 +48,74 @@ function parseFrontmatter(filePath) {
   return { meta, body: content.slice(match[0].length) };
 }
 
+const sgAgents = ['sg-coder', 'sg-implementer', 'sg-worker', 'sg-scout', 'sg-verifier', 'sg-designer'];
+
+test('Codex の全役で呼び出し元のモデルと推論強度を上書きしない', () => {
+  for (const role of sgAgents) {
+    const file = path.join(repoRoot, '.codex', 'agents', role + '.toml');
+    const toml = normalize(file);
+    assert.ok(toml.includes(`name = "${role}"`), file);
+    assert.doesNotMatch(toml, /^\s*["']?(?:model|model_reasoning_effort)["']?\s*=/m, file);
+    if (role === 'sg-designer' || role === 'sg-implementer') {
+      const instructions = toml.split('developer_instructions = """')[1];
+      assert.ok(instructions?.includes('Model Selection (Codex)'), file);
+      assert.ok(instructions.includes('fork_turns="none"'), file);
+      assert.ok(instructions.includes('sg-verifier'), file);
+    }
+  }
+});
+
+test('Codex のモデル選択と履歴なしの起動手順は正本と両配布先で一致する', () => {
+  const policy = (file) => {
+    const section = normalize(file).match(/^### Model Selection \(Codex\)\n[\s\S]*?(?=^## )/m)?.[0];
+    assert.ok(section, file);
+    return section.trim();
+  };
+  const expected = policy(skillFiles[0]);
+  for (const role of sgAgents) assert.ok(expected.includes(role), role);
+  const args = expected.match(/spawn_agent\(([^)]+)\)/)?.[1]?.split(/,\s*/);
+  for (const key of ['agent_type', 'task_name', 'message', 'model', 'reasoning_effort']) {
+    assert.ok(args?.some(arg => arg.startsWith(key + '=')), key);
+  }
+  assert.ok(args.includes('fork_turns="none"'));
+  for (const client of ['.agents', '.codex']) {
+    const file = path.join(repoRoot, client, 'skills', 'strict-goal', 'SKILL.md');
+    assert.equal(policy(file), expected, file);
+  }
+});
+
+test('Antigravity の全役は model: inherit で固定せず、監督役は Model Selection (Antigravity) を持つ', () => {
+  const agyAgentsDir = path.resolve(repoRoot, '.agents', 'agents');
+  for (const role of sgAgents) {
+    const file = path.join(agyAgentsDir, role + '.md');
+    const { meta, body } = parseFrontmatter(file);
+    assert.equal(meta.model, 'inherit', file);
+    if (role === 'sg-designer' || role === 'sg-implementer') {
+      assert.ok(body.includes('## Model Selection (Antigravity)'), file);
+      assert.ok(body.includes('invoke_subagent'), file);
+      assert.ok(body.includes('"pro"'), file);
+      assert.ok(body.includes('"inherit"'), file);
+    }
+  }
+});
+
+test('Antigravity のモデル選択手順は正本と .agents 配布先で一致する', () => {
+  const policy = (file) => {
+    const section = normalize(file).match(/^### Model Selection \(Antigravity\)\n[\s\S]*?(?=^### |^## )/m)?.[0];
+    assert.ok(section, file);
+    return section.trim();
+  };
+  const expected = policy(skillFiles[0]);
+  for (const role of sgAgents) assert.ok(expected.includes(role), role);
+  for (const tier of ['"flash_lite"', '"flash"', '"pro"', '"inherit"']) {
+    assert.ok(expected.includes(tier), tier);
+  }
+  assert.match(expected, /invoke_subagent\([^)]*Model=chosen_model/);
+  const agySkill = path.join(repoRoot, '.agents', 'skills', 'strict-goal', 'SKILL.md');
+  assert.equal(policy(agySkill), expected, agySkill);
+});
+
 test('サブエージェント定義ファイルが存在し、正しいフロントマターを持つ (.agents & .claude)', () => {
-  const sgAgents = ['sg-coder', 'sg-implementer', 'sg-worker', 'sg-scout', 'sg-verifier', 'sg-designer'];
   for (const dir of agentsDirs) {
     for (const name of sgAgents) {
       const file = path.resolve(dir, `${name}.md`);

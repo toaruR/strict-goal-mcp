@@ -358,12 +358,22 @@ AIエージェントおよび人間の開発者が自律的かつ自然言語で
     - 設計レビューでは3種の反例プローブ（`time_state_trace`, `policy_trace`, `complexity_trace`）を行う。
     - ラウンド2以降に `.strict-goal/evidence/<session>/<round>/impact.json` があれば、記載の `checks` を `helper.js design-check` で検証する。無ければこの検証を省く。
     - 採点前に、課題・スコープ・ルーブリック等の有界プローブで v2 の束縛（§3.3）を確認する。
+- **モデルの選択（Claude Code）**: `Agent(...)` の呼出し側が、呼出しごとに `model` を選んで渡す。frontmatter の `model: inherit` は省略時の既定値で、親と同じモデルになる。
+  - 親から子監督への選択規則は strict-goal スキル、子監督から孫への選択規則は `sg-designer` / `sg-implementer` の「Model Selection (Claude Code)」節に書く。
+  - `design.harness`・`designtla`・STALLED からの再開・同じ must_fix の残存では `opus` を選ぶ。ラウンド番号だけで再発と判断しない。`sg-scout` のファイル・シンボル探索には `haiku` を使う。
+- **モデルの選択（Codex）**: 親と、孫を呼ぶ `sg-designer`・`sg-implementer` は、スキルの「Model Selection (Codex)」に従い、委譲ごとに利用可能な `model` と `reasoning_effort` を選んで `spawn_agent` に渡す。[Codex の設定優先順位](https://developers.openai.com/codex/subagents/#custom-agents)により、6役の TOML では `model` と `model_reasoning_effort` を固定しない。
+  - ユーザー指定を優先し、単純な探索は軽量モデル、通常の実装は汎用モデル、設計と採点は推論強度を高めた汎用モデルを目安にする。状態遷移や並行処理などの難しい変更と検証には推論に強いモデルを使う。
+  - 同じ問題が修正後も残る場合や、STALLED から承認を経て再開する場合は、該当する修正と再検証に限って推論に強いモデルを選ぶ。ラウンド番号だけで再発と判断しない。選択肢が不明な場合はランタイムの既定値を使い、明示指定を満たせない場合はその旨を伝える。
+- **モデルの選択（Antigravity）**: `invoke_subagent` の呼出し側（親、`sg-designer`、`sg-implementer`）がトランザクションごとに `Model`（`flash_lite` / `flash` / `pro` / `inherit`）を選んで渡す。`.agents/agents/sg-*.md` の frontmatter は `model: inherit` のままにし、役割ごとに固定しない。
+  - 規則は `strict-goal/skills/strict-goal/SKILL.md` と `.agents/skills/strict-goal/SKILL.md` の「Model Selection (Antigravity)」、孫向けの規則は `sg-designer` / `sg-implementer` の「Model Selection (Antigravity)」節に書く。
+  - 単純探索（`sg-scout`）は `flash_lite`、横断追跡・通常の `sg-worker` 編集・外部 CLI 執筆時の `sg-designer` や通常の監督は `flash`、通常の自律設計・計画分解は `inherit`、すべての採点（`sg-verifier`）・`design.harness`・`designtla`・状態遷移/並行処理/セキュリティ境界の変更と検証・同一 `must_fix` 再発・承認済み STALLED 再開の修正と再検証は `pro` を選ぶ。`flash` で動く監督から段階を引き継がないよう、`sg-verifier` には `inherit` を渡さない。ラウンドを跨ぐワーカー再利用（`send_message`）は行わず、毎回新規に起動する。
+- **採点の委譲**: `sg-implementer` は全タスク完了後に `sg-verifier` を新しく起動し、テスト実行・`artifact_commit`・`score_submit` を任せる。自分では `score_submit` を呼ばない。
 - **承認の受け渡し**: サブエージェントは確認ID・理由・提案操作を親へ返す。ユーザーへのチャット確認は親が行う。
 - **Codex 向けの state-only 委譲**: `spawn_agent` が使える環境（Codex）だけに適用する規約である。
   - 子は `spawn_agent(..., fork_turns="none")` で起動し、親の会話履歴を引き継がせない。履歴なしで起動できない場合は黙って継承せず、非互換として報告する。
   - 子へのメッセージは `{ skill_state, transaction, paths, output_contract }` だけにする。成果物全文・会話記録・テスト出力は埋め込まない。
   - トランザクションごとに新しい子を起動し、前の子を再利用しない。
-  - 記載先は `.agents/skills/strict-goal/SKILL.md`、`.codex/skills/strict-goal/SKILL.md`、`.codex/agents/sg-implementer.toml`。`.claude/` と `.agents/` の `sg-implementer.md` には書かない。
+  - スキル正本と `.agents/skills/strict-goal/SKILL.md`、`.codex/skills/strict-goal/SKILL.md` に同じ選択規則を置き、`.codex/agents/` の `sg-designer.toml` と `sg-implementer.toml` から参照する。
 - **SKILL.state & ライフサイクル委譲規約（親の直接作業厳禁）**:
   - **直接作業の禁止**: 親エージェントは自己採点、エビデンス抽出、ハッシュ計算、テスト試行錯誤を直接行わず、執筆・修正を `sg-worker`、検証・採点を `sg-verifier` に全フェーズ（`design`, `plan`, `implement`）で委譲する。
   - **フェーズ別の監督**: strict-goal スキルは `design` を `sg-designer`、`implement` を `sg-implementer` に委譲する。各フェーズは完了時点で止まり、次フェーズへの移行は親が判断する。

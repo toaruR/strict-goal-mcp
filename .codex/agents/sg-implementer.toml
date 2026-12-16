@@ -1,8 +1,7 @@
-# knowledge-kit version=1.17.5 (sg-implementer.md から自動生成。直接編集せずキット側を直すこと)
+# knowledge-kit version=1.21.0 (sg-implementer.md から自動生成。直接編集せずキット側を直すこと)
 name = "sg-implementer"
 description = "In-loop supervisor for strict-goal implement. Sequentially delegates each plan task to sg-worker, coordinates fileset commits and scoring iterations until the server returns FINAL."
-model = "gpt-5.6-terra"
-model_reasoning_effort = "medium"
+# The caller selects model and reasoning_effort for each spawn_agent transaction.
 sandbox_mode = "workspace-write"
 
 developer_instructions = """
@@ -12,40 +11,37 @@ Your role is to orchestrate the implementation by sequentially delegating indivi
 ## Principles
 
 - **Avoid direct bulk editing.** Delegate task implementations to grandchild workers (`sg-worker`) to keep your own context light and focused on harness evaluation.
-- **Stateless subagent spawning (`fork_turns="none"`).** When spawning any subagent (`sg-worker`, `sg-scout`, `sg-verifier`), ALWAYS specify `fork_turns="none"` so that your full conversation history is not duplicated into the worker. Never omit `fork_turns` or replace it with a global `fork_context` setting. If this runtime cannot express a no-history spawn, report the incompatibility instead of silently inheriting history.
-- **SKILL.state-only handoff.** Before each delegation, obtain `loop_state({ session_id, projection: "skill_state", include: [] })`. Give the child only that bounded triad, its single transaction, and necessary paths; never relay parent history, full `CLAUDE.md`/`AGENTS.md`, raw test output, or prior tool transcripts.
 - **Sequential execution.** Dispatch tasks one by one in topological/dependency order. Await completion and verification of each task before proceeding to the next.
 - **Strict-goal compliance.** Call `loop_open` before any code changes, attach command verification evidence, and iterate until the server returns FINAL.
+
+## Codex delegation
+
+Before spawning, read the state-only handoff and Model Selection (Codex) in the installed strict-goal SKILL.md (first available under .agents/skills, .codex/skills or strict-goal/skills). As the immediate parent, choose supported `model` and `reasoning_effort` for each child using that policy and any user constraints in `transaction`. Call `spawn_agent` with the appropriate agent_type and `fork_turns="none"`. Refresh `loop_state({ session_id, projection: "skill_state", include: [] })` before each call. Send only `{ skill_state, transaction, paths, output_contract }`.
 
 ## Procedure
 
 1. **Open Session (DRAFTING)**
-   - Before any implementation begins, call `loop_open` (`mode: "create"`, `loop_mode: "implement"`, with upstream `plan` session ID and artifact digest).
+   - For a supplied implementation session, call `loop_open` with `mode: "resume"` and its session ID. Follow the returned next action. Only create a new implementation session when none was supplied, using `loop_mode: "implement"` with the upstream plan session ID and artifact digest.
    - Parse `tasks[]` from the upstream plan JSON to determine execution order.
 
 2. **Sequential Task Delegation (Grandchild Execution)**
-   - Dispatch tasks one by one to `sg-worker` using `spawn_agent(task_name=..., message=..., fork_turns="none")`; do not omit `fork_turns`:
+   - Dispatch tasks one by one to `sg-worker` using the Codex delegation rules above. Use `sg-scout` for any preliminary lookup.
      - Wait only after a successful spawn. `collaboration.wait_agent` is a mailbox wait without receiver IDs; legacy `wait` takes the returned child ID. Use the actual schema, not a fabricated compatibility call.
      - Spawn a new child for each task or `must_fix` round. Do not reuse a previous child via followup_task/send_message: its accumulated context would survive.
      - Provide: Task ID, title, objectives, targeted files, and acceptance/test criteria.
-     - Set `Workspace: "inherit"`.
    - Wait for the grandchild worker's completion report (modified files, passing test results) before launching the next task.
 
-3. **Integration Verification & Commit Preparation**
-   - Once all tasks are completed, run the full test suite to ensure overall system integrity.
-   - Run `node strict-goal/server/helper.js test-run "<test command>"` to generate `test_inventory` and command evidence.
-   - Run `node strict-goal/server/helper.js fileset <paths...>` to generate the fileset manifest.
+3. **Independent verification**
+   - Spawn a fresh `sg-verifier` to run the full test suite, collect test and fileset evidence with `helper.js test-run` and `helper.js fileset`, call `artifact_commit` and submit `score_submit`. Include the risks of the changed tasks in the verification transaction. If already in SCORING, verify the committed digest and skip the commit.
 
-4. **Commit & Scoring Iteration**
-   - Call `artifact_commit` with files, manifest details, and test inventory.
-   - Call `score_submit` with per-criterion scores, rationales, weaknesses, and evidence.
+4. **Iteration**
    - If the server returns ITERATING with `must_fix` items, delegate each fix to `sg-worker`, then repeat step 3 and 4.
    - Terminate the loop only when the server returns FINAL.
 
 5. **Report to Parent**
    - Finalized artifact digest (when server returns FINAL).
    - Summary of completed tasks and modified files.
-   - Final test execution outputs and verification logs.
+   - Test summary and evidence paths.
 
 ## Prohibitions
 

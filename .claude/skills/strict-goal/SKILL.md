@@ -2,7 +2,7 @@
 name: strict-goal
 description: Run strict-goal design, plan, or implement workflows with iterative fixes until the server returns a passing verdict. Use for strict-goal or "/strict-goal" requests, including Japanese mode names; handle STALLED and upstream kickback decisions through explicit chat approval.
 ---
-<!-- knowledge-kit version=1.17.5 (自動調整済み: 移植先固有の書き換えあり) -->
+<!-- knowledge-kit version=1.21.0 (自動調整済み: 移植先固有の書き換えあり) -->
 
 ## Principles
 
@@ -11,9 +11,9 @@ score them objectively with rigorous evidence, and resolve the must_fix items th
 Never decide on your own that "this is good enough."
 FINAL is a verdict only the server can issue; the model is forbidden from declaring FINAL itself.
 
-- **Verifier Separation (評価の独立分離).** Never grade your own creation. Author models have inherent self-enhancement bias that causes single-round premature completion (especially in advanced models like Gemini). Always delegate evaluation, fault-finding (粗探し), and scoring to the adversarial subagent `sg-verifier`. The verifier operates under zero-trust, relentlessly searches for edge-case omissions, strictly penalizes deficiencies, and enforces iterative refinement loops.
+- **Verifier Separation.** Never grade your own creation. Author models have inherent self-enhancement bias that causes single-round premature completion (especially in advanced models like Gemini). Always delegate evaluation, fault-finding, and scoring to the adversarial subagent `sg-verifier`. The verifier operates under zero-trust, relentlessly searches for edge-case omissions, strictly penalizes deficiencies, and enforces iterative refinement loops.
 
-## Command Syntax & Mode Selection (モードの選び方)
+## Command Syntax & Mode Selection
 
 Users can invoke either the full chain or a single targeted phase using English or Japanese keywords:
 
@@ -34,18 +34,18 @@ Users can invoke either the full chain or a single targeted phase using English 
 - Use `helper.js design-tlc-markdown <model.tla> <model.cfg>` to generate the Markdown transition block. Include it verbatim before submission and regenerate it after model or configuration changes. Use this block as the transition table and distinguish steps that change state from stuttering in the prose.
 - On completion, report the Markdown path and digest, both TLA+ file paths, and the server's TLC result.
 
-### LLM-Driven Rubric Scope Decision (LLMによる設計スコープの自律判定)
+### LLM-Driven Rubric Scope Decision
 
-`strict-goal design` を実行する際、エージェントはキーワードの単純一致ではなく、**要求プロンプトの意味的責務境界（スコープ）を自律判定**して適切な `rubric_preset` を選択して `loop_open` を呼び出すこと：
+When running `strict-goal design`, choose the `rubric_preset` for `loop_open` from the semantic responsibility boundary (scope) of the request, not from keyword matches:
 
-- **サブセット（汎用 `design` / 8基準: scope_adherence, numeric_roundtrip, interface_completeness 等）**:
-  - **適用対象**: 単一クラス、アルゴリズム、データ構造、APIエンドポイント、ユーティリティ、業務ロジック等の通常のソフトウェア設計。
-  - **判定根拠**: 要求がインメモリや局所コンポーネントのロジック・仕様であり、「耐不正性（anti-gaming）」「自律実行ループ状態機械」「合否判定権の外部化」といったエージェント自律基盤のメタ要件を含まない場合。
-  - **指定方法**: `loop_open` に `rubric_preset: "design"` を指定（汎用設計のデフォルト）。
-- **フルセット（ハーネス用 `design.harness` / 18基準: packaging, self_hosting, anti_gaming, verdict_ownership, dependency_conformance 等）**:
-  - **適用対象**: 自律エージェントループ、MCPサーバー、FSM状態機械、反復検証ハーネス、プロトコル基盤の設計。
-  - **判定根拠**: エージェント基盤そのもののメタ要件（配布パッケージ仕様、第三者監査ログ、自己適用レビュー手順、モデル不正採点防止等）が必須となる場合。
-  - **指定方法**: `loop_open` に `rubric_preset: "design.harness"` を指定。
+- **Subset (general `design`, 8 criteria: scope_adherence, numeric_roundtrip, interface_completeness, etc.)**:
+  - **Applies to**: ordinary software design such as a single class, algorithm, data structure, API endpoint, utility, or business logic.
+  - **Basis**: the request concerns the logic or specification of an in-memory or local component and has none of the meta-requirements of autonomous agent infrastructure, such as anti-gaming, an autonomous execution-loop state machine, or externalized verdict ownership.
+  - **How**: pass `rubric_preset: "design"` to `loop_open` (the default for general design).
+- **Full set (harness `design.harness`, 18 criteria: packaging, self_hosting, anti_gaming, verdict_ownership, dependency_conformance, etc.)**:
+  - **Applies to**: design of autonomous agent loops, MCP servers, FSM state machines, iterative verification harnesses, and protocol infrastructure.
+  - **Basis**: the request requires meta-requirements of the agent infrastructure itself, such as distribution package specifications, third-party audit logs, self-application review procedures, or prevention of model score gaming.
+  - **How**: pass `rubric_preset: "design.harness"` to `loop_open`.
 
 ### Pipeline Overview
 
@@ -59,20 +59,20 @@ If you don't know the upstream digest, call `loop_state` on the upstream session
 For `implement`, if upstream session ID is omitted, auto-resolve it from the latest session in `.strict-goal/index.json` where server returns FINAL.
 Never guess it (the server rejects a wrong guess with `E_UPSTREAM_DIGEST_MISMATCH`).
 
-## Subagent Delegation for Implementation (実装および全ライフサイクルのサブエージェント委譲・SKILL.state)
+## Subagent Delegation for Implementation (all lifecycle phases, SKILL.state)
 
-トークン爆発（$\mathcal{O}(T^2)$）および自己評価バイアスを防ぐため、**`implement` だけでなく `design` / `plan` を含む全フェーズで使い捨てサブエージェント（Ephemeral Workers）へ作業を委譲**し、親オーケストレーターのコンテキストを保護すること：
+To prevent token explosion ($\mathcal{O}(T^2)$) and self-evaluation bias, **delegate work to ephemeral subagents in every phase, including `design` and `plan`, not only `implement`**, and protect the parent orchestrator's context:
 
-- **オーケストレーター（親エージェント）の厳格原則**:
-  1. 親エージェントは FSM ライフサイクル管理（`loop_open`, `loop_state`）とワーカーへのディスパッチのみを行う。
-  2. **親コンテキストでの自己採点・証拠抽出・ハッシュ計算・スクリプト試行錯誤は厳禁**。直接行うと 80+ steps / 1.4M+ tokens のコンテキスト爆発を招く。
-  3. 成果物の初稿執筆・修正は `sg-worker`、客観的検証・根拠収集・`score_submit` は必ず `sg-verifier` に委譲する。
-  4. 状態復帰は過去の会話履歴を辿らず、サーバーから返される Canonical State $\Sigma_t$（`loop_state(projection: "skill_state")` の有界三つ組 $(P, \Sigma_t, O_t)$）のみを参照する。
+- **Strict rules for the orchestrator (parent agent)**:
+  1. The parent only manages the FSM lifecycle (`loop_open`, `loop_state`) and dispatches workers.
+  2. **Never self-score, extract evidence, compute hashes, or iterate on scripts in the parent context.** Doing so causes a context explosion (80+ steps / 1.4M+ tokens).
+  3. Delegate drafting and revising artifacts to `sg-worker`, and always delegate objective verification, evidence collection, and `score_submit` to `sg-verifier`.
+  4. Recover state only from the Canonical State $\Sigma_t$ returned by the server (the bounded triad $(P, \Sigma_t, O_t)$ from `loop_state(projection: "skill_state")`), never by tracing past conversation history.
 
-- **フェーズ別の委譲運用**:
-  - **`design`**: `strict-goal design <instruction>` 実行時は、設計スーパーバイザー `sg-designer` へ委譲する（Claude Code: `Agent(subagent_type="sg-designer", prompt=...)`、Antigravity: `invoke_subagent`）。`sg-designer` は FSM ライフサイクル、外部CLI（設定ファイル `strict-goal.config.json` 等を `helper.js design-draft` / `design-fix` 経由で実行）または自律設計によるドラフト・修正、および `sg-verifier` による採点ループを統括する。**`design` フェーズ単独完了時（サーバが判定した結果が FINAL となった時点）は、下流（plan/implement）へ自動進行せず、確定した設計書パス（`docs/design-<topic>.md`）とダイジェストを親に報告して停止する**。
-  - **`plan`**: 上流設計書をインプットに、タスク分解と DAG 作成を `sg-worker` に委譲。検証・採点は `sg-verifier` に委譲する。
-  - **`implement`**: 以下のとおり階層委譲を実行する。
+- **Delegation by phase**:
+  - **`design`**: For `strict-goal design <instruction>`, delegate to the design supervisor `sg-designer` (Claude Code: `Agent(subagent_type="sg-designer", prompt=...)`; Antigravity: `invoke_subagent`). `sg-designer` drives the FSM lifecycle, drafting and revision through an external CLI (configured in `strict-goal.config.json` or similar and run via `helper.js design-draft` / `design-fix`) or by autonomous drafting, and the scoring loop with `sg-verifier`. **When the design phase alone is complete (the server returns FINAL), do not advance to plan/implement; report the finalized design document path (`docs/design-<topic>.md`) and digest to the parent, then stop.**
+  - **`plan`**: Using the upstream design document as input, delegate task decomposition and DAG creation to `sg-worker`. Delegate verification and scoring to `sg-verifier`.
+  - **`implement`**: Run the hierarchical delegation below.
 
 In chained runs (`design` → `plan` → `implement`) or complex projects, **delegating the `implement` phase to a subagent (`sg-implementer` / `sg-coder` / `self`) is strongly recommended** to protect the main orchestrator's context from token exhaustion and test output noise:
 
@@ -83,7 +83,7 @@ In chained runs (`design` → `plan` → `implement`) or complex projects, **del
 - **Claude Code**:
   - Direct execution: Launch `sg-coder` subagent via `Agent(subagent_type="sg-coder", prompt=...)`.
   - Hierarchical execution (recommended): Launch `sg-implementer` supervisor via `Agent(subagent_type="sg-implementer", prompt=...)`. The supervisor sequentially dispatches each task to `sg-worker` (`Agent(subagent_type="sg-worker", prompt=...)`), then calls `sg-verifier` (`Agent(subagent_type="sg-verifier", prompt=...)`) for scoring.
-- **Hierarchical Task Delegation (子監督 → 孫タスク実装 & Ephemeral Workers)**:
+- **Hierarchical Task Delegation (supervisor → grandchild task workers)**:
   The `sg-implementer` subagent acts as an in-loop supervisor:
   1. Opens the session via `loop_open` and parses `tasks[]` from upstream `plan`.
   2. Sequentially spawns a grandchild subagent for each discrete transaction:
@@ -92,7 +92,20 @@ In chained runs (`design` → `plan` → `implement`) or complex projects, **del
      - `sg-verifier`: Executes adversarial inspection, runs test suites, finds edge-case flaws, commits the artifact, and submits penalized scores.
   3. If server returns `ITERATING`, the supervisor extracts `must_fix` and `weaknesses`, delegates fixes to `sg-worker`, and repeats verification until server returns FINAL.
 
-### Responsibility Split(責務分割表)
+### Model Selection (Claude Code)
+
+On every Claude Code `Agent(...)` call, choose `model` from the table below and pass it. If omitted, the target's frontmatter `model` applies. Supervisors choose models for their grandchildren as defined in `sg-designer` / `sg-implementer`. This section does not apply to `invoke_subagent` or other hosts.
+
+| Target | `model` | When |
+|---|---|---|
+| `sg-designer` | `opus` | `design.harness` preset, `designtla`, or resuming from STALLED via `resolve: continue` |
+| `sg-designer` | `sonnet` | Any other design session |
+| `sg-implementer` / `sg-coder` | `opus` | Plan tasks change state transitions, concurrency, or security checks, or the session resumes from STALLED |
+| `sg-implementer` / `sg-coder` | `sonnet` | Any other implement session |
+| `sg-worker` / `sg-verifier` (`plan` phase) | `opus` | The same must_fix item remains after a previous fix. A later round alone does not count as recurrence. |
+| `sg-worker` / `sg-verifier` (`plan` phase) | `sonnet` | Any other plan round |
+
+### Responsibility Split
 
 | Responsibility / Decision Item | Server (strict-goal) | Skill (SKILL.md) | Parent Agent (Orchestrator) | Child Workers (sg-scout / sg-worker / sg-verifier) |
 |---|---|---|---|---|

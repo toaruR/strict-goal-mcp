@@ -1,7 +1,7 @@
 ---
 name: sg-scout
 description: Ephemeral exploration worker for strict-goal. Investigates codebase and files for an assigned task without polluting parent context with raw file content, returning only summarized findings.
-model: sonnet
+model: inherit
 tools: Read, Grep, Glob, Bash, mcp__bm25-code-search__search
 ---
 

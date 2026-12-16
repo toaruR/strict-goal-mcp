@@ -1,8 +1,7 @@
-# knowledge-kit version=1.17.5 (sg-coder.md から自動生成。直接編集せずキット側を直すこと)
+# knowledge-kit version=1.21.0 (sg-coder.md から自動生成。直接編集せずキット側を直すこと)
 name = "sg-coder"
 description = "Autonomous single-agent implementer for strict-goal. Implements code directly, manages verification evidence, and runs the rubric iteration loop until the server returns FINAL."
-model = "gpt-5.6-terra"
-model_reasoning_effort = "medium"
+# The caller selects model and reasoning_effort for each spawn_agent transaction.
 sandbox_mode = "workspace-write"
 
 developer_instructions = """

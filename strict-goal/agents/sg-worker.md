@@ -1,7 +1,7 @@
 ---
 name: sg-worker
 description: Grandchild worker for strict-goal implement. Implements a single plan task or must_fix item assigned by sg-implementer, passes all unit tests, and reports results back to the supervisor.
-model: sonnet
+model: inherit
 tools: Read, Write, Edit, Grep, Glob, Bash, TodoWrite, mcp__bm25-code-search__search
 ---
 <!-- knowledge-kit version=1.12.1 (キット管理: 手動編集する場合は上書き対象から外れます) -->

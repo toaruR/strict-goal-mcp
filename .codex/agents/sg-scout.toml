@@ -1,8 +1,7 @@
-# knowledge-kit version=1.17.5 (sg-scout.md から自動生成。直接編集せずキット側を直すこと)
+# knowledge-kit version=1.21.0 (sg-scout.md から自動生成。直接編集せずキット側を直すこと)
 name = "sg-scout"
 description = "Ephemeral exploration worker for strict-goal. Investigates codebase and files for an assigned task without polluting parent context with raw file content, returning only summarized findings."
-model = "gpt-5.6-terra"
-model_reasoning_effort = "medium"
+# The caller selects model and reasoning_effort for each spawn_agent transaction.
 sandbox_mode = "read-only"
 
 developer_instructions = """
